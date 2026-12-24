@@ -1,0 +1,49 @@
+import assert from 'assert';
+import {spawn as car,step} from '../public/physics.js';
+import {spawn} from 'child_process';
+import {io} from 'socket.io-client';
+const base={gas:0,brake:0,steer:0,clutch:0,hand:false,auto:true,up:0,dn:0};
+// manobras em área livre: reposiciona o carro para não bater no muro
+const run=(s,sec,inp,f)=>{for(let i=0;i<sec*60;i++){step(s,{...base,...inp});s.x=0;s.z=60;s.off=false;f?.(i/60)}};
+for(const type of ['raijin','kaze']){
+  const s=car(type,0);let t100=0;run(s,2,{});
+  run(s,12,{gas:1},t=>{if(!t100&&s.u>27.78)t100=t});
+  const v=s.u;let d=0,front=0,rear=0;
+  run(s,.6,{brake:1});front=s.Fz[0]+s.Fz[1];rear=s.Fz[2]+s.Fz[3];d=0;
+  run(s,8,{brake:1},()=>d+=Math.abs(s.u)/60);
+  const e=car(type,0);run(e,0.1,{});e.u=27.78;e.om=[87,87,87,87];let dist=0;run(e,6,{brake:1},()=>dist+=Math.abs(e.u)/60);
+  const k=car(type,0);let g=0;run(k,4,{gas:.6});for(let st=.1;st<=.8;st+=.05){let sum=0,q=0;run(k,2,{gas:.35,steer:st},t=>{if(t>1.5){if(Math.abs(k.v)<3){sum+=Math.abs(k.u*k.r)/9.81;q++}}});if(q>20)g=Math.max(g,sum/q)};
+  console.log(type,'100-0 m',dist.toFixed(1),'g lateral máx',g.toFixed(2));assert(dist>30&&dist<50,'distância de frenagem');assert(g>.8&&g<1.15,'aderência lateral');
+  const c=car(type,0);run(c,4,{gas:.5});run(c,3,{gas:.3,steer:.35});
+  console.log(type,{t100:t100.toFixed(2),vel12s:(v*3.6|0),freioDianteiro:front|0,freioTraseiro:rear|0,parada:Math.abs(s.u).toFixed(2),guinada:c.r.toFixed(2),cargaEsq:c.Fz[0]|0,cargaDir:c.Fz[1]|0,vel:(c.u*3.6|0),lateral:c.v.toFixed(2)});
+  assert(t100>2&&t100<9,'0-100');assert(front>rear*1.5,'transferência na frenagem');
+  assert(Math.abs(s.u)<1,'frenagem');assert(c.r>.05&&c.Fz[1]>c.Fz[0],'curva');
+  assert(Object.values(c).flat().every(x=>typeof x!=='number'||Number.isFinite(x)));
+}
+for(const type of ['raijin','kaze'])for(const auto of [true,false]){
+  const s=car(type,0);run(s,3,{gas:1,auto});
+  run(s,.2,{rev:1,auto});assert(s.gear>0,'ré bloqueada em movimento');
+  run(s,8,{brake:1,rev:1,auto});run(s,.5,{rev:2,auto});assert.equal(s.gear,-1,'ré parado');
+  run(s,6,{gas:1,rev:2,auto});assert(s.u<-4&&s.u>-9.5,'anda de ré, limitada '+s.u);
+  run(s,.2,{gas:0,rev:2,up:1,auto});assert.equal(s.gear,-1,'não engata 1ª andando de ré');
+  run(s,5,{brake:1,rev:2,up:1,auto});assert(Math.abs(s.u)<.3,'freia na ré');
+  run(s,.2,{rev:2,up:2,auto});assert.equal(s.gear,1,'volta para 1ª');
+  run(s,6,{gas:1,auto,rev:2,up:2});step(s,{...base,auto,rev:2,up:2,res:1});run(s,3,{auto,rev:2,up:2,res:1});assert(Math.abs(s.u)<.1&&s.gear===1,'reposiciona');
+}
+console.log('ré ok: manual e automático');
+const srv=spawn('node',['server.js'],{env:{...process.env,PORT:'3999'}});
+await new Promise(r=>srv.stdout.once('data',r));
+try{
+  const [a,b,c]=[0,1,2].map(()=>io('http://localhost:3999',{transports:['websocket']}));
+  const call=(s,e,d)=>new Promise(r=>s.emit(e,d,r));
+  const {code}=await call(a,'create',{car:'raijin',laps:1});
+  assert.equal((await call(b,'join',{code,car:'kaze'})).slot,1);
+  assert((await call(c,'join',{code})).error,'terceiro jogador');
+  let snap;b.on('snap',s=>snap=s);a.emit('start');
+  let seq=0;const t=setInterval(()=>{seq++;for(const s of [a,b])s.emit('input',{seq,in:{...base,gas:1}})},1000/60);
+  await new Promise(r=>setTimeout(r,5000));clearInterval(t);
+  assert(snap.cars.length===2&&snap.cars.every(x=>x.s.u>2),'carros andando no servidor');
+  console.log('multiplayer local ok',snap.cars.map(x=>x.s.u.toFixed(1)));
+  [a,b,c].forEach(s=>s.close());
+}finally{srv.kill()}
+process.exit(0);

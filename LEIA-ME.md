@@ -31,3 +31,10 @@ O Kaze usa som sintetizado; não há gravação do 2JZ-GTE.
 "Jogar · Modo solo" corre sem sala e continua funcionando se o servidor cair depois que a página abriu. A melhor volta vale para a sessão da aba. Esc abre reiniciar/menu.
 A elevação é só visual: a física continua plana. Cenário e texturas são gerados em `public/scenery.js`. `public/models/relief.bin` é o relevo reduzido (SRTM) usado nas montanhas distantes.
 Com vídeo integrado, se ficar abaixo de 45 FPS, use Gráficos: Baixo.
+
+Configurações > Som do R34: gravação ou sintetizado. Sem os arquivos de gravação (como no Render), o sintetizado toca automaticamente.
+
+## HUD e drift (v8)
+Drift: acelere em curva ou toque Espaço com o volante virado, depois contraesterce e dose o acelerador. O combo é somado após 1,5 s sem drift; rodar, bater, sair da pista ou frear forte o perde. Recordes ficam no navegador (localStorage). Cada jogador calcula a própria pontuação no seu navegador (o servidor não valida).
+Arquivos: `public/drift.js` (pontos), `public/hud.js` (velocímetro, minimapa, placar), ajuste de drift em `public/physics.js`.
+Testes: `npm test`, `python3 test/browser.py`, `python3 test/drift_browser.py`.

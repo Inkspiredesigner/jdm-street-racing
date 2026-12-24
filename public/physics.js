@@ -1,9 +1,9 @@
 import {pts,nearest,heading,HALF,N} from './track.js';
 export const DT=1/60;
 export const CARS={
- raijin:{kf:39000,kr:36000,af:16000,ar:8000,bias:.66,gf:1,gr:1.03,lock:.53,lsd:.3,m:1560,a:1.2,b:1.46,w:.75,h:.5,R:.32,front:.35,final:3.54,gears:[3.83,2.36,1.69,1.31,1,.79],
+ raijin:{assist:4,kf:39000,kr:36000,af:16000,ar:8000,bias:.66,gf:1,gr:1.03,lock:.53,lsd:.3,m:1560,a:1.2,b:1.46,w:.75,h:.5,R:.32,front:.35,final:3.54,gears:[3.83,2.36,1.69,1.31,1,.79],
   torque:[[800,180],[2000,260],[3200,340],[4400,392],[5600,370],[6800,330],[8000,260]],max:8000},
- kaze:{kf:35000,kr:38000,af:13000,ar:10500,bias:.61,gf:1.02,gr:.99,lock:.57,lsd:.5,m:1510,a:1.24,b:1.31,w:.76,h:.48,R:.32,front:0,final:3.27,gears:[3.83,2.36,1.69,1.31,1,.79],
+ kaze:{assist:10,kf:35000,kr:38000,af:13000,ar:10500,bias:.61,gf:1.02,gr:.99,lock:.57,lsd:.5,m:1510,a:1.24,b:1.31,w:.76,h:.48,R:.32,front:0,final:3.27,gears:[3.83,2.36,1.69,1.31,1,.79],
   torque:[[800,190],[2000,300],[3600,430],[4800,427],[5600,410],[6800,330],[7200,290]],max:7200}};
 const clamp=(x,a,b)=>x<a?a:x>b?b:x, RPM=30/Math.PI;
 function curve(t,x){let i=1;while(i<t.length-1&&t[i][0]<x)i++;const [a,b]=[t[i-1],t[i]];return a[1]+(b[1]-a[1])*clamp((x-a[0])/(b[0]-a[0]),0,1)}
@@ -26,7 +26,10 @@ export function step(s,inp){
   const brake=s.bk, gas0=s.gs*(s.gear<0?clamp((8.3+s.u)/2,0,1):1); // ré limitada a ~30 km/h
   for(let k=0;k<16;k++){
     s.st+=clamp(clamp(+inp.steer||0,-1,1)-s.st,-3*dt,3*dt);
-    const delta=s.st*c.lock/(1+Math.abs(s.u)/45);
+    // ângulo de derrapagem: só em drift há mais esterço de contraesterço e ajuda contra rodada
+    const beta=s.u>5?Math.atan2(s.v,s.u):0, slide=Math.max(0,Math.abs(beta)-.15);
+    s.lk=c.lock/(1+Math.abs(s.u)/45)+(s.st*beta>0?Math.min(.35,slide):0);
+    const delta=s.st*s.lk;
     const rpm=s.we*RPM, speed=Math.hypot(s.u,s.v);
     if(inp.auto&&s.gear>0&&s.cut<=0){
       const road=Math.abs(s.u)/c.R*c.final*RPM;
@@ -36,6 +39,7 @@ export function step(s,inp){
     s.cut=Math.max(0,s.cut-dt);
     const ratio=s.gear?(s.gear<0?-3.4:c.gears[s.gear-1])*c.final:0;
     let gas=s.cut>0||rpm>c.max?0:gas0;
+    gas*=1-clamp((Math.abs(beta)-.7),0,.75); // corta torque quando o ângulo passa do ponto
     if(rpm<900)gas=Math.max(gas,(900-rpm)/600);
     let Te=curve(c.torque,rpm)*gas-(20+rpm*.006)*(1-gas);
     // embreagem: automática perto da marcha lenta, mais o pedal
@@ -86,6 +90,7 @@ export function step(s,inp){
     s.dp+=(-P.reduce((t,w,i)=>t+w[0]*s.Fz[i],0)-Fx*c.h)/(c.m*1.8)*dt;
     s.dq+=(P.reduce((t,w,i)=>t+w[1]*s.Fz[i],0)+Fy*c.h)/(c.m*.45)*dt;
     s.h+=s.dh*dt;s.p+=s.dp*dt;s.q+=s.dq*dt;
+    if(s.r*beta<0)s.r*=1-Math.min(.5,c.assist*Math.max(0,Math.abs(beta)-.6)*dt);
     s.a+=s.r*dt;
     const sn=Math.sin(s.a),cs=Math.cos(s.a);
     s.x+=(s.u*sn+s.v*cs)*dt;s.z+=(s.u*cs-s.v*sn)*dt;

@@ -1,0 +1,26 @@
+# dois navegadores reais (Chromium) na mesma sala; pip install playwright
+import subprocess,time,os
+from playwright.sync_api import sync_playwright
+srv=subprocess.Popen(['node','server.js'],env={**os.environ,'PORT':'3998'},stdout=subprocess.PIPE);srv.stdout.readline()
+try:
+  with sync_playwright() as p:
+    br=p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    errs=[];pages=[br.new_page(viewport={'width':800,'height':450}) for _ in range(2)]
+    for g in pages:
+      g.on('pageerror',lambda e:errs.append(str(e)));g.on('console',lambda m:m.type=='error' and errs.append(m.text))
+      g.goto('http://localhost:3998');g.select_option('#quality','0')
+    a,b=pages;a.click('#create');a.wait_for_function("document.querySelector('#info').textContent.includes('Sala')")
+    code=a.inner_text('#info').split()[1];b.fill('#code',code);b.click('#join');time.sleep(3);a.click('#start')
+    time.sleep(5);a.keyboard.down('KeyW');b.keyboard.down('KeyW');time.sleep(8)
+    for n,g in enumerate(pages):print('HUD',n,g.inner_text('#hud'),'erro de predição',g.evaluate('window.__err'))
+    a.screenshot(path='/tmp/chase.png')
+    for _ in range(2):a.keyboard.press('KeyC')
+    time.sleep(2);a.screenshot(path='/tmp/cockpit.png')
+    a.keyboard.up('KeyW');a.keyboard.press('Backspace');time.sleep(4);a.keyboard.press('KeyR');time.sleep(2)
+    a.keyboard.down('KeyW');time.sleep(6)
+    print('A marcha',a.evaluate('window.__gear'),'vel',a.evaluate('window.__u'))
+    print('B vê adversário: marcha',b.evaluate('window.__remote.gear'),'vel',b.evaluate('window.__remote.u'))
+    a.screenshot(path='/tmp/re.png')
+    print('erros:',errs[:5])
+    br.close()
+finally:srv.kill()

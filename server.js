@@ -60,7 +60,7 @@ function tick(r){
     let m=p.primed?p.q.shift():null;
     while(p.q.length>6)m=p.q.shift();
     if(m){p.in=m.in;p.seq=m.seq;p.idle=0}else{p.primed=false;p.idle++}
-    const inp=!p.in||p.idle>30?{...IDLE,up:p.s.up,dn:p.s.dn}:p.in;
+    const inp=!p.in||p.idle>30?{...IDLE,up:p.s.up,dn:p.s.dn,rev:p.s.rev,res:p.s.res}:p.in;
     step(p.s,r.t<0?{...inp,gas:0,brake:1}:inp);
     if((p.s.i*4/600|0)===p.cp%4)p.cp++;
     if(p.time===null&&(p.cp-1)/4>=r.laps)p.time=r.t;

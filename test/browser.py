@@ -5,10 +5,10 @@ srv=subprocess.Popen(['node','server.js'],env={**os.environ,'PORT':'3998'},stdou
 try:
   with sync_playwright() as p:
     br=p.chromium.launch(args=['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
-    errs=[];pages=[br.new_page(viewport={'width':800,'height':450}) for _ in range(2)]
+    errs=[];pages=[br.new_page(viewport={'width':420,'height':240}) for _ in range(2)]
     for g in pages:
       g.on('pageerror',lambda e:errs.append(str(e)));g.on('console',lambda m:m.type=='error' and errs.append(m.text))
-      g.goto('http://localhost:3998');g.select_option('#quality','0')
+      g.goto('http://localhost:3998');g.evaluate("document.querySelector('#quality').value='0';document.querySelector('#quality').onchange()");g.click('#mMulti')
     a,b=pages;a.click('#create');a.wait_for_function("document.querySelector('#info').textContent.includes('Sala')")
     code=a.inner_text('#info').split()[1];b.fill('#code',code);b.click('#join');time.sleep(3);a.click('#start')
     time.sleep(5);a.keyboard.down('KeyW');b.keyboard.down('KeyW');time.sleep(8)
@@ -26,6 +26,13 @@ try:
     print('rodas do adversário',before,b.evaluate(W),'direção',b.evaluate("__cars[1-__slot].wheels.map(w=>+w.hub.rotation.y.toFixed(2))"))
     print('luz de ré',b.evaluate("__cars[1-__slot].lights.reverselight.map(m=>m.emissiveIntensity)"))
     a.screenshot(path='/tmp/re.png')
-    print('erros:',errs[:5])
+    print('loops RB26',a.evaluate("__audio.rb.loops.map(l=>[l.rpm,+l.g.gain.value.toFixed(2),+l.s.playbackRate.value.toFixed(2)])"),'contexto',a.evaluate('__audio.c.state'))
+    print('erros multi:',errs[:5]);print('semáforo/cena',a.evaluate('__info'))
+    for g in pages:g.close()
+    errs.clear();s=br.new_page(viewport={'width':640,'height':360});s.on('pageerror',lambda e:errs.append(str(e)));s.goto('http://localhost:3998');time.sleep(20);s.screenshot(path='/tmp/menu.png')
+    srv.kill();s.click('#mSolo');time.sleep(1);s.screenshot(path='/tmp/largada.png');print('largada',s.evaluate('__info'))
+    s.keyboard.press('KeyC');s.keyboard.press('KeyC');s.keyboard.down('KeyW');time.sleep(12);s.screenshot(path='/tmp/solo.png');print('solo sem servidor',s.evaluate('__info'),s.inner_text('#hud'))
+    s.keyboard.press('Escape');s.click('#restart');time.sleep(1);print('reinício',s.evaluate('__info'))
+    print('erros solo:',errs[:5])
     br.close()
 finally:srv.kill()

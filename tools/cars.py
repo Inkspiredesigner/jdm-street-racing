@@ -68,6 +68,16 @@ def car(name,color,S,roof,wing):
     box('wing',(0,wing+.02,S[0][0]+.15),(1.62,.05,.3),paint,.02)
     box('intake',(0,.42,S[-1][0]-.015),(1.05,.19,.07),dark,.04)
     box('splitter',(0,.24,S[-1][0]-.2),(1.45,.05,.3),dark)
+    white=mat('reverselight',(.9,.92,.95),0,.15,emit=1)
+    nose=S[-1][0];rear=S[0][0]
+    for sx in(-1,1):
+        box('rev',(sx*.24,.62,rear+.005),(.14,.08,.05),white,.02)
+        box('housing',(sx*.46,.62,nose-.105),(.47,.16 if name=='raijin' else .2,.07),dark,.05)
+        box('duct',(sx*.6,.4,nose-.03),(.22,.13,.07),dark,.04)
+        box('handle',(sx*.892,.78,-.42),(.02,.035,.16),chrome,.01)
+        box('seam',(sx*.893,.57,.55),(.006,.5,.012),dark,0);box('seam2',(sx*.893,.57,-.72),(.006,.5,.012),dark,0)
+    for i in range(4):box('grille',(0,.36+i*.035,nose+.025),(.9,.008,.015),chrome,0)
+    box('plate',(0,.55,rear-.005),(.4,.12,.025),chrome,.008);box('diffuser',(0,.27,rear+.08),(1.2,.1,.16),dark,.03)
     # motor, visível sob o capô em câmera livre
     box('engine',(0,.62,1.35),(.45,.22,.75),chrome,.05)
     # interior (motorista à direita = x negativo)
@@ -98,10 +108,12 @@ def car(name,color,S,roof,wing):
     lathe('rim',[(-.11,.232),(.115,.232),(.125,.215),(.09,.2),(-.09,.2)],chrome)
     lathe('disc',[(-.02,.06),(-.02,.17),(0,.17),(0,.06)],mat('steel',(.18,.17,.16),1,.45))
     lathe('hub',[(.05,.07),(.09,.06),(.1,.001)],chrome)
-    k=5 if name=='raijin' else 7
+    k=10 if name=='raijin' else 5
     for i in range(k):
         g=2*math.pi*i/k
-        o=box('spoke',(.085,math.cos(g)*.125,math.sin(g)*.125),(.035,.17,.045),chrome,.012,parent=wh);o.rotation_euler.x=g
+        o=box('spoke',(.085,math.cos(g)*.125,math.sin(g)*.125),(.035,.17,.022 if name=='raijin' else .06),chrome,.008,parent=wh);o.rotation_euler.x=g
+    for x in(-.06,0,.06):lathe('groove',[(x-.006,.326),(x+.006,.326)],dark)
+    box('caliper',(.02,.04,-.15),(.06,.09,.11),mat('caliper',(.6,.02,.02),.4,.35),.02,parent=wh)
     bpy.ops.export_scene.gltf(filepath=f'public/models/{name}.glb',export_apply=True)
     if '--preview' in sys.argv:
         for o in bpy.data.objects:

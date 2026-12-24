@@ -34,7 +34,7 @@ for(const s of [-1,1])ribbon(s*(HALF-.35),s*HALF,.01,mat('#eee'));
 const gravel=noise([168,148,112],70,[1,1]);
 for(const k of [-1,1]){
   ribbon(k*HALF,k*(HALF+4),-.01,mat('#fff',{map:gravel,roughness:1}));
-  const rail=[];for(let i=0;i<=N;i+=2){const [x,z]=pts[i%N],a=heading(i%N),o=k*(HALF+4.5);rail.push(new THREE.Vector3(x+Math.cos(a)*o,.6,z-Math.sin(a)*o))}
+  const rail=[];for(let i=0;i<=N;i+=2){const [x,z]=pts[i%N],a=heading(i%N),o=k*(HALF+5.1);rail.push(new THREE.Vector3(x+Math.cos(a)*o,.6,z-Math.sin(a)*o))}
   for(const y of [-.15,.2]){const m=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rail),600,.09,6),mat('#b9c0c8',{metalness:.9,roughness:.35}));add(m,0,y,0)}
 }
 const inst=(geo,m,list)=>{const o=new THREE.InstancedMesh(geo,m,list.length),d=new THREE.Object3D();list.forEach(([x,y,z,a],i)=>{d.position.set(x,y,z);d.rotation.y=a||0;d.updateMatrix();o.setMatrixAt(i,d.matrix)});o.castShadow=o.receiveShadow=true;scene.add(o)};
@@ -42,7 +42,7 @@ const at_=(i,o,y)=>{const [x,z]=pts[i],a=heading(i);return [x+Math.cos(a)*o,y,z-
 const curbs=[[],[]],posts=[],trunks=[],crowns=[],tires=[];
 for(let i=0;i<N;i+=2){
   const turn=Math.abs(Math.atan2(Math.sin(heading((i+6)%N)-heading(i)),Math.cos(heading((i+6)%N)-heading(i))));
-  if(turn>.08)for(const k of [-1,1]){curbs[i/2%2].push(at_(i,k*(HALF-.1),.025));if(i%4==0)for(let h=0;h<3;h++)tires.push(at_(i,k*(HALF+5),.15+h*.28))}
+  if(turn>.08)for(const k of [-1,1]){curbs[i/2%2].push(at_(i,k*(HALF-.1),.025));if(i%4==0)for(let h=0;h<3;h++)tires.push(at_(i,k*(HALF+5.7),.15+h*.28))}
   if(i%10==0){const p=at_(i,(HALF+14+i%7*3)*(i%20?1:-1),1);if(nearest(p[0],p[2]).d>HALF+9){trunks.push(p);crowns.push([p[0],4.5,p[2]])}}
   if(i%40==0)posts.push(at_(i,HALF+6,4));
 }
@@ -64,14 +64,18 @@ box(HALF*2,.02,1.5,mat('#fff'),pts[0][0],.02,pts[0][1]).rotation.y=heading(0);
 // carros modelados no Blender (tools/cars.py)
 const dash=document.createElement('canvas');dash.width=512;dash.height=192;const dg=dash.getContext('2d'),dashT=new THREE.CanvasTexture(dash);dashT.colorSpace=THREE.SRGBColorSpace;dashT.flipY=false;
 const loader=new GLTFLoader(),models={};
-for(const t in CARS)loader.load(`models/${t}.glb`,m=>models[t]=m.scene,undefined,()=>say('Falha ao carregar models/'+t+'.glb'));
+const FILES={raijin:'r34',kaze:'kaze'};
+for(const t in CARS)loader.load(`models/${FILES[t]}.glb`,m=>models[t]=m.scene,undefined,()=>say('Falha ao carregar o modelo '+FILES[t]));
 function makeCar(type){
   if(!models[type])return;
   const c=CARS[type],g=new THREE.Group(),body=models[type].clone(true);g.add(body);
   const wheel=body.getObjectByName('wheel'),sw=body.getObjectByName('steering')||new THREE.Group();wheel?.removeFromParent();
-  const lights={brakelight:[],reverselight:[]};
+  const lights={brakelight:[],reverselight:[]},glass=[],interior=body.getObjectByName('interior');
   body.traverse(o=>{if(!o.isMesh)return;if(o.name.startsWith('cut')){o.visible=false;return}o.castShadow=o.receiveShadow=true;
-    if(lights[o.material.name]){o.material=o.material.clone();lights[o.material.name].push(o.material)}
+    if(lights[o.material.name]){const m=o.material=o.material.clone(),brake=m.name==='brakelight';
+      if(m.emissive.getHex()===0||FILES[type]==='r34'){m.emissive.set(brake?'#ff1808':'#ffffff');m.emissiveMap=brake?m.map:null}
+      lights[m.name].push(m)}
+    else if(o.material.name.startsWith('glass_')){o.material=o.material.clone();o.castShadow=false;glass.push([o.material,o.material.opacity])}
     if(o.name==='screen')o.material=new THREE.MeshBasicMaterial({map:dashT,side:THREE.DoubleSide})});
   const wheels=[[c.a,c.w,1,'wheel_fl'],[c.a,-c.w,-1,'wheel_fr'],[-c.b,c.w,1,'wheel_rl'],[-c.b,-c.w,-1,'wheel_rr']].map(([z,x,side,name])=>{
     const hub=new THREE.Group(),spin=new THREE.Group(),own=body.getObjectByName(name);
@@ -81,7 +85,7 @@ function makeCar(type){
     if(m){m.traverse(o=>o.castShadow=true);spin.add(m)}
     hub.add(spin);g.add(hub);return {hub,spin};
   });
-  scene.add(g);return {g,body,sw,wheels,lights};
+  scene.add(g);return {g,body,sw,wheels,lights,glass,interior};
 }
 const skid=new THREE.InstancedMesh(new THREE.PlaneGeometry(.24,.6).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#08080a',transparent:true,opacity:.55,depthWrite:false}),3000);
 skid.count=0;skid.frustumCulled=false;scene.add(skid);let sk=0;const dummy=new THREE.Object3D();
@@ -97,8 +101,8 @@ function draw(o,s,dt){
     }
   });
   o.sw.rotation.z=-s.st*4;
-  for(const m of o.lights.brakelight)m.emissiveIntensity=s.bk>.05?6:1;
-  for(const m of o.lights.reverselight)m.emissiveIntensity=s.gear<0?5:0;
+  for(const m of o.lights.brakelight)m.emissiveIntensity=s.bk>.05?3:.15;
+  for(const m of o.lights.reverselight)m.emissiveIntensity=s.gear<0?3:0;
 }
 
 // rede
@@ -108,7 +112,7 @@ const entered=r=>{if(r.error)return say(r.error);sess=r};
 $('create').onclick=()=>sock.emit('create',{car:$('car').value,laps:+$('laps').value},entered);
 $('join').onclick=()=>sock.emit('join',{car:$('car').value,code:$('code').value.trim()},entered);
 $('start').onclick=()=>sock.emit('start');
-sock.on('room',r=>{$('start').hidden=sess?.slot!==0;$('start').disabled=r.players.length<2;say(`Sala ${r.code} (${r.laps} voltas)\n`+r.players.map(p=>`Jogador ${p.slot+1}: ${p.car}${p.online?'':' (reconectando)'}`).join('\n'))});
+sock.on('room',r=>{$('start').hidden=sess?.slot!==0;$('start').disabled=r.players.length<2;say(`Sala ${r.code} (${r.laps} voltas)\n`+r.players.map(p=>`Jogador ${p.slot+1}: ${p.car==='raijin'?'Skyline R34':'Kaze'}${p.online?'':' (reconectando)'}`).join('\n'))});
 sock.on('connect',()=>sess&&sock.emit('rejoin',sess,r=>r.error&&location.reload()));
 setInterval(()=>{const t=performance.now();sock.connected&&sock.emit('ping2',()=>rtt=performance.now()-t)},1000);
 sock.on('go',()=>{
@@ -189,6 +193,9 @@ R.setAnimationLoop(now=>{
   else if(view===2){cam.position.lerp(pos.clone().addScaledVector(f,-7).setY(2.6),1-Math.exp(-7*dt));cam.lookAt(pos.clone().addScaledVector(f,5).setY(.8))}
   else{const d=new THREE.Vector3(Math.sin(look.y)*Math.cos(look.p),Math.sin(look.p),Math.cos(look.y)*Math.cos(look.p)),side=new THREE.Vector3(-d.z,0,d.x).normalize(),m=((K.KeyI?1:0)-(K.KeyK?1:0))*30*dt;
     free.addScaledVector(d,m).addScaledVector(side,((K.KeyL?1:0)-(K.KeyJ?1:0))*30*dt);cam.position.copy(free);cam.lookAt(free.clone().add(d))}
+  // cockpit: mostra o interior e clareia os vidros só para quem está dentro
+  for(const o of Object.values(cars)){const inside=o===mine&&view===0;if(o.interior)o.interior.visible=inside;for(const [m,a] of o.glass)m.opacity=inside?.07:a}
+  window.__cars=cars;window.__slot=sess.slot;
   sun.position.copy(pos).add(new THREE.Vector3(40,70,25));sun.target.position.copy(pos);
   const rpm=me.we*30/Math.PI,gear=me.gear<0?'R':me.gear||'N',kmh=Math.abs(me.u)*3.6|0;
   dg.fillStyle='#05070c';dg.fillRect(0,0,512,192);dg.textAlign='center';dg.lineWidth=4;

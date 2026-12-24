@@ -21,6 +21,11 @@ try:
     print('A marcha',a.evaluate('window.__gear'),'vel',a.evaluate('window.__u'))
     print('B vê adversário: marcha',b.evaluate('window.__remote.gear'),'vel',b.evaluate('window.__remote.u'))
     a.screenshot(path='/tmp/re.png')
+    W="(()=>{const c=__cars[1-__slot];return c.wheels.map(w=>+w.spin.rotation.x.toFixed(1))})()"
+    before=b.evaluate(W);a.keyboard.down('KeyA');time.sleep(3)
+    print('rodas do adversário',before,b.evaluate(W),'direção',b.evaluate("__cars[1-__slot].wheels.map(w=>+w.hub.rotation.y.toFixed(2))"))
+    print('luz de ré',b.evaluate("__cars[1-__slot].lights.reverselight.map(m=>m.emissiveIntensity)"))
+    a.screenshot(path='/tmp/re.png')
     print('erros:',errs[:5])
     br.close()
 finally:srv.kill()

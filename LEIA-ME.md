@@ -18,3 +18,6 @@ Para usar outro GLB: nome de arquivo raijin.glb ou kaze.glb, frente em +Z, em me
 
 ## Limites
 Física sem geometria de suspensão e pista plana; números não comparados com telemetria real. Áudio sintetizado.
+
+## Créditos
+"Nissan Skyline R34 GT-R" de Lexyc16 (https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c), licença CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). Modificado: escala, rodas separadas, materiais de luz e vidro, interior adicionado. Gerado por `blender -b -P tools/r34.py`. Mantenha este crédito.

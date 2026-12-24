@@ -125,5 +125,4 @@ def car(name,color,S,roof,wing):
         su=bpy.data.objects.new('s',bpy.data.lights.new('s','SUN'));sc.collection.objects.link(su);su.data.energy=4;su.rotation_euler=(.6,.4,.3)
         sc.world=bpy.data.worlds.new('w');sc.world.use_nodes=True;sc.world.node_tree.nodes['Background'].inputs[0].default_value=(.5,.6,.75,1)
         sc.render.filepath=f'/tmp/{name}.png';bpy.ops.render.render(write_still=True)
-car('raijin',(.09,.015,.35),[(-2.25,.72,.34,.86),(-2.1,.84,.27,.93),(-1.46,.91,.27,.93),(-1.0,.88,.24,.88),(-.3,.86,.23,.86),(.75,.88,.23,.87),(1.2,.9,.25,.84),(1.9,.85,.25,.77),(2.2,.72,.3,.68)],(.85,.2,-.8,-1.35,1.36),1.2)
 car('kaze',(.55,.02,.04),[(-2.2,.6,.38,.8),(-1.95,.84,.28,.91),(-1.31,.94,.26,.93),(-1.0,.9,.24,.87),(-.3,.86,.22,.83),(.75,.88,.22,.83),(1.24,.91,.24,.8),(1.9,.8,.26,.68),(2.25,.55,.32,.54)],(.95,.12,-.65,-1.55,1.3),1.08)

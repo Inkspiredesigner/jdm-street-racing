@@ -1,26 +1,32 @@
 import {pts,nearest,heading,HALF,N} from './track.js';
 export const DT=1/60;
 export const CARS={
- raijin:{m:1560,a:1.2,b:1.46,w:.75,h:.5,R:.32,front:.35,final:3.54,gears:[3.83,2.36,1.69,1.31,1,.79],
+ raijin:{kf:39000,kr:36000,af:16000,ar:8000,bias:.66,gf:1,gr:1.03,lock:.53,lsd:.3,m:1560,a:1.2,b:1.46,w:.75,h:.5,R:.32,front:.35,final:3.54,gears:[3.83,2.36,1.69,1.31,1,.79],
   torque:[[800,180],[2000,260],[3200,340],[4400,392],[5600,370],[6800,330],[8000,260]],max:8000},
- kaze:{m:1510,a:1.24,b:1.31,w:.76,h:.48,R:.32,front:0,final:3.27,gears:[3.83,2.36,1.69,1.31,1,.79],
+ kaze:{kf:35000,kr:38000,af:13000,ar:10500,bias:.61,gf:1.02,gr:.99,lock:.57,lsd:.5,m:1510,a:1.24,b:1.31,w:.76,h:.48,R:.32,front:0,final:3.27,gears:[3.83,2.36,1.69,1.31,1,.79],
   torque:[[800,190],[2000,300],[3600,430],[4800,427],[5600,410],[6800,330],[7200,290]],max:7200}};
 const clamp=(x,a,b)=>x<a?a:x>b?b:x, RPM=30/Math.PI;
 function curve(t,x){let i=1;while(i<t.length-1&&t[i][0]<x)i++;const [a,b]=[t[i-1],t[i]];return a[1]+(b[1]-a[1])*clamp((x-a[0])/(b[0]-a[0]),0,1)}
 export function spawn(type,slot){
   const i=N-8,a=heading(i),s=slot?-3:3;
   return {type,x:pts[i][0]+Math.cos(a)*s,z:pts[i][1]-Math.sin(a)*s,a,u:0,v:0,r:0,h:0,dh:0,p:0,dp:0,q:0,dq:0,
-    we:90,om:[0,0,0,0],T:[70,70,70,70],Fz:[0,0,0,0],slip:[0,0,0,0],gear:1,sy:[0,0,0,0],st:0,up:0,dn:0,cut:0};
+    we:90,om:[0,0,0,0],T:[70,70,70,70],Fz:[0,0,0,0],slip:[0,0,0,0],gear:1,sy:[0,0,0,0],st:0,up:0,dn:0,cut:0,rev:0,res:0,gs:0,bk:0};
 }
 export function step(s,inp){
   const c=CARS[s.type],L=c.a+c.b,dt=DT/16,g=9.81,Iw=1.3,Ie=.25,n=c.gears.length;
-  if(inp.up>s.up){s.gear=Math.min(n,s.gear+1);s.cut=.18}
-  if(inp.dn>s.dn){s.gear=Math.max(-1,s.gear-1);s.cut=.18}
-  s.up=inp.up|0;s.dn=inp.dn|0;
-  const gas0=clamp(+inp.gas||0,0,1),brake=clamp(+inp.brake||0,0,1);
+  const stopped=Math.hypot(s.u,s.v)<.6, shift=g=>{if(g!==s.gear){s.gear=g;s.cut=.18}};
+  if(inp.up>s.up){if(s.gear>=0)shift(Math.min(n,s.gear+1));else if(stopped)shift(1)}
+  if(inp.dn>s.dn){if(s.gear>0)shift(s.gear-1);else if(stopped)shift(-1)}
+  if(inp.rev>s.rev&&stopped)shift(-1);
+  if(inp.res>s.res){const i=nearest(s.x,s.z).i;Object.assign(s,{x:pts[i][0],z:pts[i][1],a:heading(i),u:0,v:0,r:0,om:[0,0,0,0],sy:[0,0,0,0],gear:1,st:0,we:90,gs:0,cut:0,dh:0,dp:0,dq:0})}
+  s.up=inp.up|0;s.dn=inp.dn|0;s.rev=inp.rev|0;s.res=inp.res|0;
+  // pedais progressivos
+  s.gs+=clamp(clamp(+inp.gas||0,0,1)-s.gs,-10*DT,4*DT);
+  s.bk+=clamp(clamp(+inp.brake||0,0,1)-s.bk,-12*DT,7*DT);
+  const brake=s.bk, gas0=s.gs*(s.gear<0?clamp((8.3+s.u)/2,0,1):1); // ré limitada a ~30 km/h
   for(let k=0;k<16;k++){
     s.st+=clamp(clamp(+inp.steer||0,-1,1)-s.st,-3*dt,3*dt);
-    const delta=s.st*.55/(1+Math.abs(s.u)/45);
+    const delta=s.st*c.lock/(1+Math.abs(s.u)/45);
     const rpm=s.we*RPM, speed=Math.hypot(s.u,s.v);
     if(inp.auto&&s.gear>0&&s.cut<=0){
       const road=Math.abs(s.u)/c.R*c.final*RPM;
@@ -41,15 +47,15 @@ export function step(s,inp){
     s.we=clamp(s.we+(Te-Tc)/Ie*dt,60,c.max/RPM*1.03);
     const tq=drive.map(d=>Tc*ratio*.9*d);
     for(const j of [0,2]){ // diferencial autoblocante em cada eixo
-      const cap=drive[j]?60+.35*Math.abs(tq[j]+tq[j+1]):0, lock=clamp((s.om[j]-s.om[j+1])*Iw/dt*.1,-cap,cap);
+      const cap=drive[j]?60+c.lsd*Math.abs(tq[j]+tq[j+1]):0, lock=clamp((s.om[j]-s.om[j+1])*Iw/dt*.1,-cap,cap);
       tq[j]-=lock;tq[j+1]+=lock;
     }
     // suspensão independente e barras estabilizadoras
     const P=[[c.a,c.w],[c.a,-c.w],[-c.b,c.w],[-c.b,-c.w]];
     const dz=P.map(([x,y])=>s.h-s.p*x+s.q*y);
     P.forEach(([x,y],i)=>{
-      const front=i<2,kS=front?36000:34000,vel=s.dh-s.dp*x+s.dq*y;
-      s.Fz[i]=Math.max(0,c.m*g*(front?c.b:c.a)/L/2-kS*dz[i]-3600*vel+Math.max(0,-dz[i]-.07)*90000-(front?14000:9000)*(dz[i]-dz[i^1]));
+      const front=i<2,kS=front?c.kf:c.kr,vel=s.dh-s.dp*x+s.dq*y;
+      s.Fz[i]=Math.max(0,c.m*g*(front?c.b:c.a)/L/2-kS*dz[i]-3600*vel+Math.max(0,-dz[i]-.07)*90000-(front?c.af:c.ar)*(dz[i]-dz[i^1]));
     });
     const surf=s.off?.55:1;
     let Fx=0,Fy=0,Mz=0;
@@ -60,12 +66,12 @@ export function step(s,inp){
       s.sy[i]+=(syT-s.sy[i])*Math.min(1,ref/.35*dt); // comprimento de relaxação do pneu
       const sy=s.sy[i],sl=Math.hypot(sx,sy);
       const temp=clamp(1-((s.T[i]-85)/150)**2,.75,1);
-      const mu=1.18*surf*temp*(1-s.Fz[i]*.000028);
+      const mu=(i<2?c.gf:c.gr)*1.18*surf*temp*(1-s.Fz[i]*.000028);
       const F=mu*s.Fz[i]*Math.sin(1.45*Math.atan(1.5*sl));
       const fl=sl?F*sx/sl:0,ft=sl?F*sy/sl:0;
       const bx=fl*cs-ft*sn,by=fl*sn+ft*cs;Fx+=bx;Fy+=by;Mz+=x*by-y*bx;
       s.om[i]+=(tq[i]-fl*c.R)/Iw*dt;
-      let Tb=brake*(i<2?2300:1300);
+      let Tb=brake*3600*(i<2?c.bias:1-c.bias);
       if(i>1&&inp.hand)Tb+=2600;
       const db=Tb/Iw*dt;
       s.om[i]=Math.abs(s.om[i])<=db?0:s.om[i]-Math.sign(s.om[i])*db;

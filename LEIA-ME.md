@@ -21,3 +21,13 @@ Física sem geometria de suspensão e pista plana; números não comparados com 
 
 ## Créditos
 "Nissan Skyline R34 GT-R" de Lexyc16 (https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c), licença CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). Modificado: escala, rodas separadas, materiais de luz e vidro, interior adicionado. Gerado por `blender -b -P tools/r34.py`. Mantenha este crédito.
+
+## Áudio do R34
+`python3 tools/audio.py sua-gravacao.opus` gera os loops em `public/audio/r34/`. Os tempos de corte no script valem para a gravação usada no desenvolvimento; para outra, ajuste-os.
+Essa pasta está no `.gitignore` porque a licença da gravação não foi confirmada. Com autorização, remova a linha e faça o commit. Faltam: partida, desligamento, blow-off e troca de marcha isolada.
+O Kaze usa som sintetizado; não há gravação do 2JZ-GTE.
+
+## Touge, menu e modo solo (v6)
+"Jogar · Modo solo" corre sem sala e continua funcionando se o servidor cair depois que a página abriu. A melhor volta vale para a sessão da aba. Esc abre reiniciar/menu.
+A elevação é só visual: a física continua plana. Cenário e texturas são gerados em `public/scenery.js`. `public/models/relief.bin` é o relevo reduzido (SRTM) usado nas montanhas distantes.
+Com vídeo integrado, se ficar abaixo de 45 FPS, use Gráficos: Baixo.

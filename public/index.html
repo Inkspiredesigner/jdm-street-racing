@@ -1,15 +1,30 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>JDM Sim</title>
-<style>body{margin:0;overflow:hidden;background:#111a2b;color:#fff;font:15px system-ui}
-#menu{position:fixed;top:24px;left:24px;width:300px;background:#14213de8;padding:20px;display:grid;gap:10px}
-#menu *{font:inherit}button{padding:9px;cursor:pointer}[hidden]{display:none!important}
-#hud{position:fixed;left:20px;bottom:16px;white-space:pre;text-shadow:0 1px 3px #000;font-size:18px}</style>
-<div id="menu"><b>JDM Street Racing Sim</b>
-<label>Carro <select id="car"><option value="raijin">Skyline R34 GT-R (tração integral)</option><option value="kaze">Kaze (tração traseira)</option></select></label>
-<label>Gráficos <select id="quality"><option value="0">Baixo</option><option value="1" selected>Médio</option><option value="2">Alto</option></select></label>
-<label>Voltas <select id="laps"><option>1</option><option selected>3</option><option>5</option></select></label>
-<button id="create">Criar sala</button><input id="code" placeholder="Código da sala"><button id="join">Entrar</button>
-<button id="start" hidden>Iniciar corrida</button><div id="info" style="white-space:pre-line"></div>
-<small>Modelo “Nissan Skyline R34 GT-R” de <a href="https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c" style="color:#9cf">Lexyc16</a>, <a href="https://creativecommons.org/licenses/by/4.0/" style="color:#9cf">CC BY 4.0</a>, adaptado (escala, rodas, luzes, interior).</small></div>
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JDM Street Racing Sim</title>
+<style>
+body{margin:0;overflow:hidden;background:#111a2b;color:#fff;font:15px system-ui,sans-serif}
+#menu{position:fixed;inset:0;padding:5vh 5vw;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:16px;background:linear-gradient(90deg,#070914e6,#07091480 34%,#0000 60%);overflow:auto}
+h1{margin:0 0 8px;font:italic 900 clamp(32px,6vw,72px)/.95 Impact,sans-serif;text-transform:uppercase}h1 span{color:#ff2e63}
+button,select,input{font:inherit;color:#fff;background:#141a30;border:1px solid #fff3;padding:10px 14px}
+button{cursor:pointer;transition:transform .2s,background .2s}button:hover,button:focus-visible{transform:translateX(8px);background:#ff2e63}
+nav button{display:block;width:300px;text-align:left;font-weight:800;font-size:20px;margin:6px 0;border-left:5px solid #ff2e63}
+.panel{display:grid;gap:10px;width:300px;animation:in .3s ease}@keyframes in{from{opacity:0;transform:translateX(-16px)}}
+[hidden]{display:none!important}
+#hud{position:fixed;left:20px;bottom:16px;white-space:pre;text-shadow:0 1px 3px #000;font-size:18px}
+#lights{position:fixed;top:24px;left:50%;transform:translateX(-50%);display:flex;gap:14px;padding:12px 18px;background:#0c0e14;border:2px solid #556;border-radius:40px}
+#lights i{width:38px;height:38px;border-radius:50%;background:#252830}
+#pause{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);background:#0b0e1cee;padding:24px}
+small{max-width:420px;opacity:.8}a{color:#9cf}
+</style>
+<div id="menu">
+<h1>JDM Street<br>Racing <span>Sim</span></h1>
+<nav><button id="mSolo">JOGAR · MODO SOLO</button><button id="mMulti">MULTIPLAYER</button><button id="mGarage">GARAGEM</button><button id="mConfig">CONFIGURAÇÕES</button></nav>
+<div class="panel" id="pMulti" hidden><button id="create">Criar sala</button><input id="code" placeholder="Código da sala"><button id="join">Entrar</button><button id="start" hidden>Iniciar corrida</button></div>
+<div class="panel" id="pGarage" hidden><label>Carro <select id="car"><option value="raijin">Nissan Skyline R34 GT-R (4x4)</option><option value="kaze">Kaze (tração traseira)</option></select></label><span>O Supra ainda não está disponível.</span></div>
+<div class="panel" id="pConfig" hidden><label>Gráficos <select id="quality"><option value="0">Baixo</option><option value="1" selected>Médio</option><option value="2">Alto</option></select></label><label>Voltas <select id="laps"><option>1</option><option selected>3</option><option>5</option></select></label></div>
+<div id="info" style="white-space:pre-line"></div>
+<small>Skyline: modelo “Nissan Skyline R34 GT-R” de <a href="https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c">Lexyc16</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, adaptado. Relevo derivado de dados SRTM.</small>
+</div>
+<div id="lights" hidden><i></i><i></i><i></i></div>
+<div id="pause" class="panel" hidden><button id="resume">Continuar</button><button id="restart">Reiniciar corrida</button><button id="quit">Menu principal</button></div>
 <div id="hud"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js"}}</script>

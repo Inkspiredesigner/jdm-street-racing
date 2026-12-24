@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {GLTFLoader} from '/three/examples/jsm/loaders/GLTFLoader.js';
 import {buildScenery,road,H} from './scenery.js';
+import {newDrift,driftStep} from './drift.js';
+import {showHud,updateHud} from './hud.js';
 import {spawn,step,DT,CARS} from './physics.js';
 import {pts,heading} from './track.js';
 const $=i=>document.getElementById(i),sock=window.io?window.io():{on(){},emit(){},connected:false}; // o modo solo não depende disto
@@ -51,17 +53,17 @@ function makeCar(type){
   });
   scene.add(g);return {g,body,sw,wheels,lights,glass,interior};
 }
-const skid=new THREE.InstancedMesh(new THREE.PlaneGeometry(.24,.6).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#08080a',transparent:true,opacity:.55,depthWrite:false}),3000);
+const skid=new THREE.InstancedMesh(new THREE.PlaneGeometry(.24,.6).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#08080a',transparent:true,opacity:.7,depthWrite:false}),8000);
 skid.count=0;skid.frustumCulled=false;scene.add(skid);let sk=0;const dummy=new THREE.Object3D();
-const smoke=Array.from({length:60},()=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.25,8,6),new THREE.MeshBasicMaterial({color:'#ddd',transparent:true,opacity:0,depthWrite:false}));scene.add(m);return m});let sm=0;
+const smoke=Array.from({length:90},()=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.25,8,6),new THREE.MeshBasicMaterial({color:'#ddd',transparent:true,opacity:0,depthWrite:false}));scene.add(m);return m});let sm=0;
 function draw(o,s,dt){
   const [gy,gp]=road(s.x,s.z,s.a);o.g.position.set(s.x,gy+.02,s.z);o.g.rotation.order='YXZ';o.g.rotation.set(gp,s.a,0);o.body.position.y=s.h;o.body.rotation.set(s.p,0,s.q);
   o.wheels.forEach((w,i)=>{
-    w.hub.rotation.y=i<2?s.st*CARS[s.type].lock/(1+Math.abs(s.u)/45):0;w.spin.rotation.x+=s.om[i]*dt;
+    w.hub.rotation.y=i<2?s.st*(s.lk??0):0;w.spin.rotation.x+=s.om[i]*dt;
     if(s.slip[i]>1.2&&Math.hypot(s.u,s.v)>3){
       w.hub.getWorldPosition(dummy.position);dummy.position.y=road(s.x,s.z,s.a)[0]+.06;dummy.rotation.y=s.a+Math.atan2(s.v,Math.max(Math.abs(s.u),1));dummy.updateMatrix();
-      skid.setMatrixAt(sk++%3000,dummy.matrix);skid.count=Math.min(sk,3000);skid.instanceMatrix.needsUpdate=true;
-      if(s.slip[i]>2){const p=smoke[sm++%60];p.position.copy(dummy.position).y+=.2;p.material.opacity=.35;p.scale.setScalar(1)}
+      skid.setMatrixAt(sk++%8000,dummy.matrix);skid.count=Math.min(sk,8000);skid.instanceMatrix.needsUpdate=true;
+      if(s.slip[i]>1.3&&i>1){const p=smoke[sm++%90];p.position.copy(dummy.position).y+=.2;p.material.opacity=.35;p.scale.setScalar(1)}
     }
   });
   o.sw.rotation.z=-s.st*4;
@@ -81,6 +83,7 @@ sock.on('connect',()=>sess&&sock.emit('rejoin',sess,r=>r.error&&location.reload(
 setInterval(()=>{const t=performance.now();sock.connected&&sock.emit('ping2',()=>rtt=performance.now()-t)},1000);
 sock.on('go',()=>begin());
 function begin(){
+  drift=newDrift();showHud(true);
   Object.values(cars).forEach(c=>scene.remove(c.g));cars={};me=snap=null;pending=[];seq=0;up=dn=rev=res=0;off.x=off.z=0;racing=true;skid.count=sk=0;$('menu').hidden=true;
   audio??=makeAudio();audio.c.resume();
   if(show){scene.remove(show.g);show=null}lapStart=0;lastCp=1;lastLap=null;$('pause').hidden=true;paused=false;
@@ -98,7 +101,7 @@ sock.on('snap',m=>{
   }
 });
 sock.on('results',r=>{
-  racing=false;$('menu').hidden=false;audio?.set(0,0,0,0,false);
+  racing=false;saveScore(drift.combo|0);showHud(false);$('menu').hidden=false;audio?.set(0,0,0,0,false);
   say(r.reason||r.times.slice().sort((a,b)=>(a.time??1e9)-(b.time??1e9)).map((t,i)=>`${i+1}º Jogador ${t.slot+1}: ${t.time==null?'não terminou':t.time.toFixed(2)+' s'}`).join('\n'));
 });
 
@@ -123,15 +126,30 @@ function makeAudio(){
     const bufs=await Promise.all(man.loops.map(l=>load(l.file)));rb.lift=await load(man.lift);
     rb.loops=man.loops.map((l,i)=>{const s=c.createBufferSource(),g=gain(bus);s.buffer=bufs[i];s.loop=true;s.connect(g);s.start();return {rpm:l.rpm,s,g}});
   })().catch(()=>console.warn('Gravações do RB26 ausentes: motor do R34 sem som.'));
-  return {c,rb,set(rpm,gas,slip,speed,on,reverse,type){
-    const r34=type==='raijin',L=rb.loops;
+  // som sintetizado do R34 (código enviado pelo jogador): 2 osciladores + assobio de turbo
+  const filtro=c.createBiquadFilter();filtro.type='lowpass';filtro.frequency.value=900;filtro.Q.value=8;
+  const motorGain=gain(),turboGain=gain();filtro.connect(motorGain);
+  const osc=(type,f,to_)=>{const o=c.createOscillator();o.type=type;o.frequency.value=f;o.connect(to_);o.start();return o};
+  const motor1=osc('sawtooth',55,filtro),motor2=osc('square',27.5,filtro),turbo=osc('sine',2000,turboGain);
+  function somSintetizado(rpm,acelerando,ligado){
+    const t=c.currentTime,freq=30+(rpm/8000)*220;
+    motor1.frequency.setTargetAtTime(freq,t,.05);motor2.frequency.setTargetAtTime(freq/2,t,.05);
+    filtro.frequency.setTargetAtTime(acelerando?400+(rpm/8000)*2500:600,t,.1);
+    motorGain.gain.setTargetAtTime(ligado?(acelerando?.18:.08):0,t,.1);
+    const assobia=ligado&&acelerando&&rpm>3000;
+    if(assobia)turbo.frequency.setTargetAtTime(2000+(rpm-3000)*.8,t,.1);
+    turboGain.gain.setTargetAtTime(assobia?.015:0,t,.2);
+  }
+  return {c,rb,motorGain,set(rpm,gas,slip,speed,on,reverse,type){
+    const r34=type==='raijin',L=rb.loops,sintetico=$('r34snd').value==='synth'||!L.length;
+    somSintetizado(rpm,gas>.1,on&&r34&&sintetico);
     L.forEach((l,i)=>{ // cruza os dois loops vizinhos conforme o RPM
       const other=rpm<l.rpm?L[i-1]:L[i+1];
       let w=!other?1:Math.max(0,1-Math.abs(Math.log(rpm/l.rpm)/Math.log(other.rpm/l.rpm)));
-      to(l.g.gain,on&&r34?Math.sin(w*Math.PI/2)*(.45+.55*gas):0);
+      to(l.g.gain,on&&r34&&!sintetico?Math.sin(w*Math.PI/2)*(.45+.55*gas):0);
       to(l.s.playbackRate,Math.min(2,Math.max(.6,rpm/l.rpm)));
     });
-    if(on&&r34&&rb.lift&&rb.gas>.6&&gas<.1&&rpm>4000&&c.currentTime-rb.liftAt>2){
+    if(on&&r34&&!sintetico&&rb.lift&&rb.gas>.6&&gas<.1&&rpm>4000&&c.currentTime-rb.liftAt>2){
       const s=c.createBufferSource(),g=c.createGain();s.buffer=rb.lift;g.gain.value=.5;s.connect(g).connect(out);s.start();rb.liftAt=c.currentTime}
     rb.gas=gas;
     const synth=on&&!r34;
@@ -161,12 +179,22 @@ function soloStep(i){
   solo.t+=DT;step(me,solo.t<0?{...i,gas:0,brake:1}:i);
   if((me.i*4/600|0)===solo.cp%4)solo.cp++;
   snap={t:solo.t,laps:solo.laps,cars:[{slot:0,cp:solo.cp,s:me}]};
-  if((solo.cp-1)/4>=solo.laps){racing=false;trackLap(solo.cp);audio.set(0,0,0,0,false);pause(true);$('resume').hidden=true;say(`Tempo total ${solo.t.toFixed(2)} s\nMelhor volta ${best()?.toFixed(2)} s`)}
+  if((solo.cp-1)/4>=solo.laps){racing=false;saveScore(drift.combo|0);drift.total+=drift.combo|0;showHud(false);trackLap(solo.cp);audio.set(0,0,0,0,false);pause(true);$('resume').hidden=true;say(`Pontos de drift ${drift.total}\nTempo total ${solo.t.toFixed(2)} s\nMelhor volta ${best()?.toFixed(2)} s`)}
 }
 function trackLap(cp){
   if(cp!==lastCp&&(cp-1)%4===0&&cp>1){lastLap=snap.t-lapStart;lapStart=snap.t;if(!best()||lastLap<best())try{sessionStorage.setItem(bestKey(),lastLap)}catch{}}
   lastCp=cp;
 }
+
+// drift e recordes (guardados no navegador; cada jogador calcula só o próprio carro)
+let drift=newDrift(),driftEvent=null,record=0,history=[];
+try{history=JSON.parse(localStorage.getItem('jdm-drift-top'))||[];record=history[0]||0}catch{}
+function driftTick(){
+  if(!me||!snap||snap.t<0||!racing)return;
+  driftStep(drift,me,DT);const e=drift.event;if(!e)return;driftEvent=e;
+  if(e.type==='bank')saveScore(e.points);
+}
+function saveScore(p){if(!p)return;history=[...history,p].sort((a,b)=>b-a).slice(0,5);record=history[0];try{localStorage.setItem('jdm-drift-top',JSON.stringify(history))}catch{}}
 
 // controles
 const K={};let rev=0,res=0,up=0,dn=0,auto=true,prev=[],tele=false;const look={y:0,p:-.3},free=new THREE.Vector3();
@@ -188,7 +216,7 @@ function input(){
 let fps=60,last=performance.now(),acc=0,input0={gas:0,brake:0};
 R.setAnimationLoop(now=>{
   if(now>last)fps+=(1000/(now-last)-fps)*.05;const dt=Math.min(.1,(now-last)/1000);last=now;acc+=dt;
-  while(acc>=DT){acc-=DT;if(solo){if(racing&&!paused)soloStep(input0=input())}else if(racing&&me&&sock.connected){const i=input0=input(),m={seq:++seq,in:i};pending.push(m);if(pending.length>120)pending.shift();sock.emit('input',m);step(me,snap.t<0?{...i,gas:0,brake:1}:i)}}
+  while(acc>=DT){acc-=DT;if(solo){if(racing&&!paused){soloStep(input0=input());driftTick()}}else if(racing&&me&&sock.connected){const i=input0=input(),m={seq:++seq,in:i};pending.push(m);if(pending.length>120)pending.shift();sock.emit('input',m);step(me,snap.t<0?{...i,gas:0,brake:1}:i);driftTick()}}
   for(const p of smoke){p.material.opacity=Math.max(0,p.material.opacity-dt*.4);p.scale.addScalar(dt*2.5)}
   if(!me){ // vitrine cinematográfica
     show??=makeCar($('car').value)??null;
@@ -226,10 +254,13 @@ R.setAnimationLoop(now=>{
   dg.fillStyle='#fd4';dg.font='bold 72px system-ui';dg.fillText(gear,256,100);dg.font='18px system-ui';dg.fillText('pneus '+me.T.map(t=>t|0).join(' '),256,160);dashT.needsUpdate=true;
   audio.set(rpm,input0.gas,Math.max(...me.slip),Math.abs(me.u),racing,me.gear<0,me.type);window.__audio=audio;
   const cp=snap.cars.find(c=>c.slot===mySlot()).cp,other=snap.cars.find(c=>c.slot!==mySlot());
-  $('hud').textContent=(snap.t<0?`Largada em ${Math.ceil(-snap.t)}\n`:`Volta ${Math.min(snap.laps,((cp-1)/4|0)+1)}/${snap.laps}  ${solo?'':`Posição ${!other||cp>=other.cp?1:2}º  `}${snap.t.toFixed(1)} s\n`)+`${kmh} km/h  marcha ${gear}  ${rpm|0} rpm  ${auto?'automático':'manual'}${solo?'':`  ping ${rtt|0} ms`}  ${fps|0} FPS`+(tele?`\ncarga N ${me.Fz.map(n=>n|0).join(' ')}\nescorregamento ${me.slip.map(n=>n.toFixed(2)).join(' ')}`:'');
-  if(me.type==='raijin'&&!audio.rb.loops.length)$('hud').textContent+='\nMotor sem som: gravações do RB26 ausentes';
+  $('hud').textContent=`${solo?'':`ping ${rtt|0} ms  `}${fps|0} FPS  ${auto?'automático':'manual'}`+(tele?`\ncarga N ${me.Fz.map(n=>n|0).join(' ')}\nescorregamento ${me.slip.map(n=>n.toFixed(2)).join(' ')}`:'');
   const t=snap.t,lamp=t<-1.5?0:t<0?1:t<2?2:-1;scenery.light(lamp);
   $('lights').hidden=lamp<0||!racing;[...$('lights').children].forEach((e,i)=>e.style.background=i===lamp?['#f22','#fb0','#2e6'][i]:'#252830');
-  if(racing){trackLap(cp);$('hud').textContent+=`\nVolta atual ${Math.max(0,t-lapStart).toFixed(1)} s  Última ${lastLap?.toFixed(2)??'–'}  Melhor ${best()?.toFixed(2)??'–'}`}
-  R.render(scene,cam);window.__info={t,x:me.x,z:me.z,u:me.u,calls:R.info.render.calls,tris:R.info.render.triangles};
+  if(racing){trackLap(cp);
+    drift.event=driftEvent;driftEvent=null;
+    updateHud({car:me,other:solo?null:other?.s,kmh:Math.hypot(me.u,me.v)*3.6,rpm,max:CARS[me.type].max,gear,d:drift,record,dt,
+      info:{lap:Math.min(snap.laps,((cp-1)/4|0)+1),laps:snap.laps,pos:solo?0:(!other||cp>=other.cp?1:2),cur:Math.max(0,t-lapStart),best:best()}});
+  }
+  R.render(scene,cam);window.__drift=drift;window.__info={t,x:me.x,z:me.z,u:me.u,calls:R.info.render.calls,tris:R.info.render.triangles};
 });

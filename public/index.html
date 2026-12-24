@@ -4,11 +4,12 @@
 #menu *{font:inherit}button{padding:9px;cursor:pointer}[hidden]{display:none!important}
 #hud{position:fixed;left:20px;bottom:16px;white-space:pre;text-shadow:0 1px 3px #000;font-size:18px}</style>
 <div id="menu"><b>JDM Street Racing Sim</b>
-<label>Carro <select id="car"><option value="raijin">Raijin (tração integral)</option><option value="kaze">Kaze (tração traseira)</option></select></label>
+<label>Carro <select id="car"><option value="raijin">Skyline R34 GT-R (tração integral)</option><option value="kaze">Kaze (tração traseira)</option></select></label>
 <label>Gráficos <select id="quality"><option value="0">Baixo</option><option value="1" selected>Médio</option><option value="2">Alto</option></select></label>
 <label>Voltas <select id="laps"><option>1</option><option selected>3</option><option>5</option></select></label>
 <button id="create">Criar sala</button><input id="code" placeholder="Código da sala"><button id="join">Entrar</button>
-<button id="start" hidden>Iniciar corrida</button><div id="info" style="white-space:pre-line"></div></div>
+<button id="start" hidden>Iniciar corrida</button><div id="info" style="white-space:pre-line"></div>
+<small>Modelo “Nissan Skyline R34 GT-R” de <a href="https://sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c" style="color:#9cf">Lexyc16</a>, <a href="https://creativecommons.org/licenses/by/4.0/" style="color:#9cf">CC BY 4.0</a>, adaptado (escala, rodas, luzes, interior).</small></div>
 <div id="hud"></div>
 <script src="/socket.io/socket.io.js"></script>
 <script type="importmap">{"imports":{"three":"/three/build/three.module.js"}}</script>

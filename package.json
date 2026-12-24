@@ -1,0 +1,2 @@
+{"name":"jdm-sim","type":"module","scripts":{"start":"node server.js","test":"node test/test.js"},
+"dependencies":{"express":"4.21.2","socket.io":"4.8.1","three":"0.160.0"},"devDependencies":{"socket.io-client":"4.8.1"}}

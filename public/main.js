@@ -68,15 +68,20 @@ for(const t in CARS)loader.load(`models/${t}.glb`,m=>models[t]=m.scene,undefined
 function makeCar(type){
   if(!models[type])return;
   const c=CARS[type],g=new THREE.Group(),body=models[type].clone(true);g.add(body);
-  const wheel=body.getObjectByName('wheel'),sw=body.getObjectByName('steering');body.remove(wheel);
+  const wheel=body.getObjectByName('wheel'),sw=body.getObjectByName('steering')||new THREE.Group();wheel?.removeFromParent();
+  const lights={brakelight:[],reverselight:[]};
   body.traverse(o=>{if(!o.isMesh)return;if(o.name.startsWith('cut')){o.visible=false;return}o.castShadow=o.receiveShadow=true;
-    if(o.material.name==='brakelight')o.userData.tail=o.material=o.material.clone();
+    if(lights[o.material.name]){o.material=o.material.clone();lights[o.material.name].push(o.material)}
     if(o.name==='screen')o.material=new THREE.MeshBasicMaterial({map:dashT,side:THREE.DoubleSide})});
-  const wheels=[[c.a,c.w,1],[c.a,-c.w,-1],[-c.b,c.w,1],[-c.b,-c.w,-1]].map(([z,x,side])=>{
-    const hub=new THREE.Group(),spin=new THREE.Group(),m=wheel.clone(true);m.position.set(0,0,0);m.scale.x=side;m.traverse(o=>o.castShadow=true);
-    hub.position.set(x,c.R,z);spin.add(m);hub.add(spin);g.add(hub);return {hub,spin};
+  const wheels=[[c.a,c.w,1,'wheel_fl'],[c.a,-c.w,-1,'wheel_fr'],[-c.b,c.w,1,'wheel_rl'],[-c.b,-c.w,-1,'wheel_rr']].map(([z,x,side,name])=>{
+    const hub=new THREE.Group(),spin=new THREE.Group(),own=body.getObjectByName(name);
+    let m;
+    if(wheel){m=wheel.clone(true);m.position.set(0,0,0);m.scale.x=side;hub.position.set(x,c.R,z)}
+    else if(own){g.updateMatrixWorld(true);own.getWorldPosition(hub.position);m=own;m.removeFromParent();m.position.set(0,0,0)}
+    if(m){m.traverse(o=>o.castShadow=true);spin.add(m)}
+    hub.add(spin);g.add(hub);return {hub,spin};
   });
-  scene.add(g);return {g,body,sw,wheels};
+  scene.add(g);return {g,body,sw,wheels,lights};
 }
 const skid=new THREE.InstancedMesh(new THREE.PlaneGeometry(.24,.6).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#08080a',transparent:true,opacity:.55,depthWrite:false}),3000);
 skid.count=0;skid.frustumCulled=false;scene.add(skid);let sk=0;const dummy=new THREE.Object3D();
@@ -84,7 +89,7 @@ const smoke=Array.from({length:60},()=>{const m=new THREE.Mesh(new THREE.SphereG
 function draw(o,s,dt){
   o.g.position.set(s.x,0,s.z);o.g.rotation.y=s.a;o.body.position.y=s.h;o.body.rotation.set(s.p,0,s.q);
   o.wheels.forEach((w,i)=>{
-    w.hub.rotation.y=i<2?s.st*.55/(1+Math.abs(s.u)/45):0;w.spin.rotation.x+=s.om[i]*dt;
+    w.hub.rotation.y=i<2?s.st*CARS[s.type].lock/(1+Math.abs(s.u)/45):0;w.spin.rotation.x+=s.om[i]*dt;
     if(s.slip[i]>1.2&&Math.hypot(s.u,s.v)>3){
       w.hub.getWorldPosition(dummy.position);dummy.position.y=.015;dummy.rotation.y=s.a+Math.atan2(s.v,Math.max(Math.abs(s.u),1));dummy.updateMatrix();
       skid.setMatrixAt(sk++%3000,dummy.matrix);skid.count=Math.min(sk,3000);skid.instanceMatrix.needsUpdate=true;
@@ -92,6 +97,8 @@ function draw(o,s,dt){
     }
   });
   o.sw.rotation.z=-s.st*4;
+  for(const m of o.lights.brakelight)m.emissiveIntensity=s.bk>.05?6:1;
+  for(const m of o.lights.reverselight)m.emissiveIntensity=s.gear<0?5:0;
 }
 
 // rede
@@ -105,7 +112,7 @@ sock.on('room',r=>{$('start').hidden=sess?.slot!==0;$('start').disabled=r.player
 sock.on('connect',()=>sess&&sock.emit('rejoin',sess,r=>r.error&&location.reload()));
 setInterval(()=>{const t=performance.now();sock.connected&&sock.emit('ping2',()=>rtt=performance.now()-t)},1000);
 sock.on('go',()=>{
-  Object.values(cars).forEach(c=>scene.remove(c.g));cars={};me=snap=null;pending=[];seq=0;up=dn=0;off.x=off.z=0;racing=true;skid.count=sk=0;$('menu').hidden=true;
+  Object.values(cars).forEach(c=>scene.remove(c.g));cars={};me=snap=null;pending=[];seq=0;up=dn=rev=res=0;off.x=off.z=0;racing=true;skid.count=sk=0;$('menu').hidden=true;
   audio??=makeAudio();audio.c.resume();
 });
 sock.on('snap',m=>{
@@ -116,7 +123,7 @@ sock.on('snap',m=>{
       pending=pending.filter(p=>p.seq>m.ack);const old=me;me=structuredClone(c.s);
       for(const p of pending)step(me,m.t<0?{...p.in,gas:0,brake:1}:p.in);
       // erro de predição: corrige suavemente em vez de saltar
-      if(old){off.x+=old.x-me.x;off.z+=old.z-me.z;window.__err=Math.hypot(old.x-me.x,old.z-me.z);if(Math.hypot(off.x,off.z)>4)off.x=off.z=0}
+      if(old){off.x+=old.x-me.x;off.z+=old.z-me.z;window.__gear=me.gear;window.__u=me.u;window.__remote=m.cars.find(c=>c.slot!==sess.slot)?.s;window.__err=Math.hypot(old.x-me.x,old.z-me.z);if(Math.hypot(off.x,off.z)>4)off.x=off.z=0}
     }
   }
 });
@@ -137,7 +144,9 @@ function makeAudio(){
   const noise=(f,q,type)=>{const s=c.createBufferSource(),g=gain();s.buffer=buf;s.loop=true;s.connect(filt(type,f,q,g));s.start();return g};
   const intake=noise(500,1,'bandpass'),tire=noise(1100,9,'bandpass'),wind=noise(350,.5,'lowpass');
   const to=(p,v)=>p.setTargetAtTime(v,c.currentTime,.03);
-  return {c,set(rpm,gas,slip,speed,on){
+  const whine=gain(),wo=c.createOscillator();wo.type='triangle';wo.connect(whine);wo.start();
+  return {c,set(rpm,gas,slip,speed,on,reverse){
+    to(wo.frequency,120+speed*95);to(whine.gain,on&&reverse&&speed>.3?.07:0);
     for(const o of oscs)to(o.frequency,Math.max(10,rpm/60)); // harmônico 3 = frequência de explosão
     to(lp.frequency,300+rpm*.35+gas*1800);to(eg.gain,on?.12+gas*.16:0);to(intake.gain,on?gas*rpm/60000:0);
     to(tire.gain,on&&speed>4?Math.min(.5,Math.max(0,slip-.9)*.35):0);to(wind.gain,on?Math.min(.3,speed*speed*.00007):0);
@@ -145,20 +154,20 @@ function makeAudio(){
 }
 
 // controles
-const K={};let up=0,dn=0,auto=true,prev=[],tele=false;const look={y:0,p:-.3},free=new THREE.Vector3();
+const K={};let rev=0,res=0,up=0,dn=0,auto=true,prev=[],tele=false;const look={y:0,p:-.3},free=new THREE.Vector3();
 onkeydown=e=>{
   K[e.code]=true;if(e.repeat)return;
-  if(e.code=='KeyE')up++;if(e.code=='KeyQ')dn++;if(e.code=='KeyM')auto=!auto;if(e.code=='KeyT')tele=!tele;
+  if(e.code=='KeyR')rev++;if(e.code=='Backspace'){e.preventDefault();res++}if(e.code=='KeyE')up++;if(e.code=='KeyQ')dn++;if(e.code=='KeyM')auto=!auto;if(e.code=='KeyT')tele=!tele;
   if(e.code=='KeyC'){view=(view+1)%4;if(view==3)free.copy(cam.position)}
 };
 onkeyup=e=>K[e.code]=false;
 onmousemove=e=>{if(e.buttons&&view==3){look.y-=e.movementX*.004;look.p=Math.max(-1.4,Math.min(1.4,look.p-e.movementY*.004))}};
 function input(){
   const g=navigator.getGamepads()[0],b=i=>g?.buttons[i]?.value||0,hit=i=>{const n=b(i)>.5,h=n&&!prev[i];prev[i]=n;return h};
-  if(hit(5))up++;if(hit(4))dn++;if(hit(3))view=(view+1)%3;
+  if(hit(5))up++;if(hit(4))dn++;if(hit(2))rev++;if(hit(8))res++;if(hit(3))view=(view+1)%3;
   const k=(a,c)=>K[a]||K[c]?1:0,x=g?.axes[0]||0;
   return {steer:Math.abs(x)>.08?-x:k('KeyA','ArrowLeft')-k('KeyD','ArrowRight'),gas:Math.max(k('KeyW','ArrowUp'),b(7)),brake:Math.max(k('KeyS','ArrowDown'),b(6)),
-    clutch:Math.max(k('ShiftLeft','ShiftRight'),b(1)),hand:!!(K.Space||b(0)>.5),auto,up,dn};
+    clutch:Math.max(k('ShiftLeft','ShiftRight'),b(1)),hand:!!(K.Space||b(0)>.5),auto,up,dn,rev,res};
 }
 let last=performance.now(),acc=0,input0={gas:0,brake:0};
 R.setAnimationLoop(now=>{
@@ -175,8 +184,7 @@ R.setAnimationLoop(now=>{
     const v=o.view??={...s,x,z,a};const nx=v.x+(x-v.x)*k,nz=v.z+(z-v.z)*k,na=v.a+(a-v.a)*k;Object.assign(v,s,{x:nx,z:nz,a:na});draw(o,v,dt);
   }
   const mine=cars[sess.slot],f=new THREE.Vector3(Math.sin(me.a),0,Math.cos(me.a)),pos=mine.g.position.clone();
-  mine.body.traverse(o=>{if(o.userData.tail)o.userData.tail.emissiveIntensity=input0.brake>0?5:1});
-  if(view===0){cam.position.copy(mine.body.localToWorld(new THREE.Vector3(-.4,1.14,-.42)));cam.lookAt(mine.body.localToWorld(new THREE.Vector3(-.4,.82,4)))}
+    if(view===0){cam.position.copy(mine.body.localToWorld(new THREE.Vector3(-.4,1.14,-.42)));cam.lookAt(mine.body.localToWorld(new THREE.Vector3(-.4,.82,4)))}
   else if(view===1){cam.position.copy(mine.body.localToWorld(new THREE.Vector3(0,1.15,.9)));cam.lookAt(pos.clone().addScaledVector(f,20).setY(.6))}
   else if(view===2){cam.position.lerp(pos.clone().addScaledVector(f,-7).setY(2.6),1-Math.exp(-7*dt));cam.lookAt(pos.clone().addScaledVector(f,5).setY(.8))}
   else{const d=new THREE.Vector3(Math.sin(look.y)*Math.cos(look.p),Math.sin(look.p),Math.cos(look.y)*Math.cos(look.p)),side=new THREE.Vector3(-d.z,0,d.x).normalize(),m=((K.KeyI?1:0)-(K.KeyK?1:0))*30*dt;
@@ -190,7 +198,7 @@ R.setAnimationLoop(now=>{
     dg.fillText(label,x,150);dg.strokeStyle='#f43';dg.beginPath();dg.moveTo(x,96);const a=ang(Math.min(1,v/max));dg.lineTo(x+Math.cos(a)*76,96+Math.sin(a)*76);dg.stroke();
   }
   dg.fillStyle='#fd4';dg.font='bold 72px system-ui';dg.fillText(gear,256,100);dg.font='18px system-ui';dg.fillText('pneus '+me.T.map(t=>t|0).join(' '),256,160);dashT.needsUpdate=true;
-  audio.set(rpm,input0.gas,Math.max(...me.slip),Math.abs(me.u),racing);
+  audio.set(rpm,input0.gas,Math.max(...me.slip),Math.abs(me.u),racing,me.gear<0);
   const cp=snap.cars.find(c=>c.slot===sess.slot).cp,other=snap.cars.find(c=>c.slot!==sess.slot);
   $('hud').textContent=(snap.t<0?`Largada em ${Math.ceil(-snap.t)}\n`:`Volta ${Math.min(snap.laps,((cp-1)/4|0)+1)}/${snap.laps}  Posição ${!other||cp>=other.cp?1:2}º  ${snap.t.toFixed(1)} s\n`)+`${kmh} km/h  marcha ${gear}  ${rpm|0} rpm  ${auto?'automático':'manual'}  ping ${rtt|0} ms`+(tele?`\ncarga N ${me.Fz.map(n=>n|0).join(' ')}\nescorregamento ${me.slip.map(n=>n.toFixed(2)).join(' ')}`:'');
   R.render(scene,cam);

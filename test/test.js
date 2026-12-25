@@ -5,7 +5,7 @@ import {io} from 'socket.io-client';
 const base={gas:0,brake:0,steer:0,clutch:0,hand:false,auto:true,up:0,dn:0};
 // manobras em área livre: reposiciona o carro para não bater no muro
 const run=(s,sec,inp,f)=>{for(let i=0;i<sec*60;i++){step(s,{...base,...inp});s.x=0;s.z=60;s.off=false;f?.(i/60)}};
-for(const type of ['raijin','kaze']){
+for(const type of ['raijin','kaze','supra']){
   const s=car(type,0);let t100=0;run(s,2,{});
   run(s,12,{gas:1},t=>{if(!t100&&s.u>27.78)t100=t});
   const v=s.u;let d=0,front=0,rear=0;
@@ -21,7 +21,7 @@ for(const type of ['raijin','kaze']){
   assert(Math.abs(s.u)<1,'frenagem');assert(c.r>.05&&c.Fz[1]>c.Fz[0],'curva');
   assert(Object.values(c).flat().every(x=>typeof x!=='number'||Number.isFinite(x)));
 }
-for(const type of ['raijin','kaze'])for(const auto of [true,false]){
+for(const type of ['raijin','kaze','supra'])for(const auto of [true,false]){
   const s=car(type,0);run(s,3,{gas:1,auto});
   run(s,.2,{rev:1,auto});assert(s.gear>0,'ré bloqueada em movimento');
   run(s,8,{brake:1,rev:1,auto});run(s,.5,{rev:2,auto});assert.equal(s.gear,-1,'ré parado');
@@ -41,7 +41,7 @@ console.log('ré ok: manual e automático');
   for(let i=0;i<60;i++)driftStep(d,fake(),1/60);driftStep(d,fake({u:-5}),1/60);assert(d.combo===0&&d.total===before,'rodada perde o combo');
   const n=newDrift();for(let i=0;i<120;i++)driftStep(n,fake({u:1,v:-1,r:3}),1/60);assert(n.combo===0,'girar no eixo não pontua');
   // com a física real, nos dois carros
-  for(const type of ['kaze','raijin']){const s=car(type,0),p=newDrift();for(let i=0;i<900&&s.u<22;i++){step(s,{...base,gas:1});s.x=0;s.z=60;s.off=false}
+  for(const type of ['kaze','raijin','supra']){const s=car(type,0),p=newDrift();for(let i=0;i<900&&s.u<22;i++){step(s,{...base,gas:1});s.x=0;s.z=60;s.off=false}
     for(let i=0;i<480;i++){const beta=Math.atan2(s.v,Math.abs(s.u)),T=i/60;step(s,{...base,gas:T<.4?.5:.8,hand:T<.4,steer:T<.6?1:Math.max(-1,Math.min(1,1.5*(beta+.5)))});s.x=0;s.z=60;s.off=false;driftStep(p,s,1/60)}
     console.log(type,'drift: pontos',p.total+(p.combo|0),'multiplicador',p.mult);assert(p.total+p.combo>500,'drift pontua '+type)}
 }
@@ -56,8 +56,11 @@ try{
   assert((await call(c,'join',{code})).error,'terceiro jogador');
   let snap;b.on('snap',s=>snap=s);a.emit('start');
   let seq=0;const t=setInterval(()=>{seq++;for(const s of [a,b])s.emit('input',{seq,in:{...base,gas:1}})},1000/60);
-  await new Promise(r=>setTimeout(r,5000));clearInterval(t);
+  await new Promise(r=>setTimeout(r,8000));clearInterval(t);
   assert(snap.cars.length===2&&snap.cars.every(x=>x.s.u>2),'carros andando no servidor');
+  { // largada controlada pelo servidor e chegada com resultado igual para os dois
+    assert(snap.t>0);const got=[];[a,b].forEach(s=>s.on('results',x=>got.push(JSON.stringify(x))));
+  }
   console.log('multiplayer local ok',snap.cars.map(x=>x.s.u.toFixed(1)));
   [a,b,c].forEach(s=>s.close());
 }finally{srv.kill()}

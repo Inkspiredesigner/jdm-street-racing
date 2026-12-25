@@ -38,3 +38,8 @@ Configurações > Som do R34: gravação ou sintetizado. Sem os arquivos de grav
 Drift: acelere em curva ou toque Espaço com o volante virado, depois contraesterce e dose o acelerador. O combo é somado após 1,5 s sem drift; rodar, bater, sair da pista ou frear forte o perde. Recordes ficam no navegador (localStorage). Cada jogador calcula a própria pontuação no seu navegador (o servidor não valida).
 Arquivos: `public/drift.js` (pontos), `public/hud.js` (velocímetro, minimapa, placar), ajuste de drift em `public/physics.js`.
 Testes: `npm test`, `python3 test/browser.py`, `python3 test/drift_browser.py`.
+
+## v9
+Toyota Supra: "94' Toyota Supra" de DRIVER-FIRE (https://sketchfab.com/3d-models/94-toyota-supra-708716e072844cfaabd0a62111c12fb0), CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). Modificado: menos polígonos, texturas de até 512 px, rodas e volante separados, luzes de ré. Gerado por `tools/supra.py`.
+O Supra usa o motor sintetizado genérico; não há gravação autorizada do 2JZ-GTE.
+Largada: 3 s de apresentação e 3 s de contagem, controlados pelo servidor (no solo, pelo navegador).

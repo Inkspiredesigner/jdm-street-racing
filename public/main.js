@@ -3,6 +3,7 @@ import {GLTFLoader} from '/three/examples/jsm/loaders/GLTFLoader.js';
 import {buildScenery,road,H} from './scenery.js';
 import {newDrift,driftStep} from './drift.js';
 import {showHud,updateHud} from './hud.js';
+import {beep,countdown,showResults,hideResults,fmt as tempo} from './race.js';
 import {spawn,step,DT,CARS} from './physics.js';
 import {pts,heading} from './track.js';
 const $=i=>document.getElementById(i),sock=window.io?window.io():{on(){},emit(){},connected:false}; // o modo solo não depende disto
@@ -30,7 +31,8 @@ const applyQuality=()=>{resize();scenery.quality(+$('quality').value)};$('qualit
 // carros modelados no Blender (tools/cars.py)
 const dash=document.createElement('canvas');dash.width=512;dash.height=192;const dg=dash.getContext('2d'),dashT=new THREE.CanvasTexture(dash);dashT.colorSpace=THREE.SRGBColorSpace;dashT.flipY=false;
 const loader=new GLTFLoader(),models={};
-const FILES={raijin:'r34',kaze:'kaze'};
+const FILES={raijin:'r34',kaze:'kaze',supra:'supra'};
+const NAMES={raijin:'Skyline R34 GT-R',supra:'Toyota Supra MK4',kaze:'Kaze'};
 for(const t in CARS)loader.load(`models/${FILES[t]}.glb`,m=>models[t]=m.scene,undefined,()=>say('Falha ao carregar o modelo '+FILES[t]));
 function makeCar(type){
   if(!models[type])return;
@@ -57,7 +59,7 @@ const skid=new THREE.InstancedMesh(new THREE.PlaneGeometry(.24,.6).rotateX(-Math
 skid.count=0;skid.frustumCulled=false;scene.add(skid);let sk=0;const dummy=new THREE.Object3D();
 const smoke=Array.from({length:90},()=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.25,8,6),new THREE.MeshBasicMaterial({color:'#ddd',transparent:true,opacity:0,depthWrite:false}));scene.add(m);return m});let sm=0;
 function draw(o,s,dt){
-  const [gy,gp]=road(s.x,s.z,s.a);o.g.position.set(s.x,gy+.02,s.z);o.g.rotation.order='YXZ';o.g.rotation.set(gp,s.a,0);o.body.position.y=s.h;o.body.rotation.set(s.p,0,s.q);
+  const [gy,gp]=road(s.x,s.z,s.a);o.g.position.set(s.x,gy+.02,s.z);o.g.rotation.order='YXZ';o.g.rotation.set(gp,s.a,0);o.body.position.y=s.h;o.body.rotation.set(s.p*1.6,0,s.q*1.6); // movimento da suspensão mais visível
   o.wheels.forEach((w,i)=>{
     w.hub.rotation.y=i<2?s.st*(s.lk??0):0;w.spin.rotation.x+=s.om[i]*dt;
     if(s.slip[i]>1.2&&Math.hypot(s.u,s.v)>3){
@@ -78,11 +80,12 @@ const entered=r=>{if(r.error)return say(r.error);sess=r};
 $('create').onclick=()=>sock.emit('create',{car:$('car').value,laps:+$('laps').value},entered);
 $('join').onclick=()=>sock.emit('join',{car:$('car').value,code:$('code').value.trim()},entered);
 $('start').onclick=()=>sock.emit('start');
-sock.on('room',r=>{$('start').hidden=sess?.slot!==0;$('start').disabled=r.players.length<2;say(`Sala ${r.code} (${r.laps} voltas)\n`+r.players.map(p=>`Jogador ${p.slot+1}: ${p.car==='raijin'?'Skyline R34':'Kaze'}${p.online?'':' (reconectando)'}`).join('\n'))});
+sock.on('room',r=>{$('start').hidden=sess?.slot!==0;$('start').disabled=r.players.length<2;say(`Sala ${r.code} (${r.laps} voltas)\n`+r.players.map(p=>`Jogador ${p.slot+1}: ${NAMES[p.car]}${p.online?'':' (reconectando)'}`).join('\n'))});
 sock.on('connect',()=>sess&&sock.emit('rejoin',sess,r=>r.error&&location.reload()));
 setInterval(()=>{const t=performance.now();sock.connected&&sock.emit('ping2',()=>rtt=performance.now()-t)},1000);
 sock.on('go',()=>begin());
 function begin(){
+  finished=false;camA=null;hideResults();$('menu').hidden=true;
   drift=newDrift();showHud(true);
   Object.values(cars).forEach(c=>scene.remove(c.g));cars={};me=snap=null;pending=[];seq=0;up=dn=rev=res=0;off.x=off.z=0;racing=true;skid.count=sk=0;$('menu').hidden=true;
   audio??=makeAudio();audio.c.resume();
@@ -101,8 +104,13 @@ sock.on('snap',m=>{
   }
 });
 sock.on('results',r=>{
-  racing=false;saveScore(drift.combo|0);showHud(false);$('menu').hidden=false;audio?.set(0,0,0,0,false);
-  say(r.reason||r.times.slice().sort((a,b)=>(a.time??1e9)-(b.time??1e9)).map((t,i)=>`${i+1}º Jogador ${t.slot+1}: ${t.time==null?'não terminou':t.time.toFixed(2)+' s'}`).join('\n'));
+  if(!me)return;if(!finished)finish();racing=false;
+  if(r.reason)return showResults({title:'CORRIDA ENCERRADA',message:r.reason,rows:[],buttons:[['Voltar ao menu',toMenu]]});
+  const pos=r.list.findIndex(x=>x.slot===mySlot()),mine=r.list[pos],win=pos===0&&mine.time!=null,host=sess.slot===0;
+  showResults({title:win?'VITÓRIA!':'CORRIDA FINALIZADA!',win,message:win?'':'Não foi dessa vez. Peça a revanche!',
+    rows:[['Posição final',`${pos+1}º`],['Tempo total',tempo(mine.time)],['Melhor volta',mine.best==null?'–':tempo(mine.best)],['Pontos de drift',mine.drift],['Recorde de drift',record],['Veículo',NAMES[mine.car]],
+      ...r.list.map((x,i)=>[`${i+1}º ${x.slot===mySlot()?'Você':'Adversário'} (${NAMES[x.car]})`,`${tempo(x.time)} · ${x.drift} pts`])],
+    buttons:[...(host?[['Correr novamente',()=>sock.emit('start')]]:[]),[host?'Voltar ao menu':'Voltar à sala (aguardar anfitrião)',toMenu]]});
 });
 
 // áudio: ordens de um seis cilindros, ruído de admissão, pneus e vento (síntese, sem gravações)
@@ -170,7 +178,7 @@ $('car').onchange=()=>{if(show){scene.remove(show.g);show=null}};
 function startSolo(){
   if(sess)return say('Você está em uma sala. Recarregue a página para jogar solo.');
   if(!models[$('car').value])return say('Carregando o carro…');
-  begin();me=spawn($('car').value,0);cars[0]=makeCar(me.type);solo={t:-3,cp:1,laps:+$('laps').value};snap={t:-3,laps:solo.laps,cars:[{slot:0,cp:1,s:me}]};
+  begin();me=spawn($('car').value,0);cars[0]=makeCar(me.type);solo={t:-6,cp:1,laps:+$('laps').value};snap={t:-6,laps:solo.laps,cars:[{slot:0,cp:1,s:me}]};
 }
 $('mSolo').onclick=startSolo;$('restart').onclick=startSolo;$('quit').onclick=()=>location.reload();
 const pause=v=>{paused=v;$('pause').hidden=!v;$('restart').hidden=!solo};
@@ -179,7 +187,7 @@ function soloStep(i){
   solo.t+=DT;step(me,solo.t<0?{...i,gas:0,brake:1}:i);
   if((me.i*4/600|0)===solo.cp%4)solo.cp++;
   snap={t:solo.t,laps:solo.laps,cars:[{slot:0,cp:solo.cp,s:me}]};
-  if((solo.cp-1)/4>=solo.laps){racing=false;saveScore(drift.combo|0);drift.total+=drift.combo|0;showHud(false);trackLap(solo.cp);audio.set(0,0,0,0,false);pause(true);$('resume').hidden=true;say(`Pontos de drift ${drift.total}\nTempo total ${solo.t.toFixed(2)} s\nMelhor volta ${best()?.toFixed(2)} s`)}
+  if((solo.cp-1)/4>=solo.laps){trackLap(solo.cp);finish();soloResults()}
 }
 function trackLap(cp){
   if(cp!==lastCp&&(cp-1)%4===0&&cp>1){lastLap=snap.t-lapStart;lapStart=snap.t;if(!best()||lastLap<best())try{sessionStorage.setItem(bestKey(),lastLap)}catch{}}
@@ -195,6 +203,25 @@ function driftTick(){
   if(e.type==='bank')saveScore(e.points);
 }
 function saveScore(p){if(!p)return;history=[...history,p].sort((a,b)=>b-a).slice(0,5);record=history[0];try{localStorage.setItem('jdm-drift-top',JSON.stringify(history))}catch{}}
+
+// encerramento
+let finished=false,finishAt=0,camA=null;
+function finish(){
+  finished=true;finishAt=performance.now();saveScore(drift.combo|0);drift.total+=drift.combo|0;drift.combo=0;showHud(false);$('lights').hidden=true;
+  if(!solo)sock.emit('score',drift.total);
+}
+function soloResults(){
+  racing=false;audio.set(0,0,0,0,false);
+  const key=`jdm-total-${me.type}-${solo.laps}`;let old=0;try{old=+localStorage.getItem(key)||0}catch{}
+  const win=!old||solo.t<old;if(win)try{localStorage.setItem(key,solo.t)}catch{}
+  showResults({title:win?'VITÓRIA!':'CORRIDA FINALIZADA!',win,message:win?'Novo recorde pessoal!':`Faltaram ${(solo.t-old).toFixed(2)} s para o seu recorde.`,
+    rows:[['Posição final','1º (solo)'],['Tempo total',tempo(solo.t)],['Melhor volta',tempo(best())],['Pontos de drift',drift.total],['Recorde pessoal',tempo(win?solo.t:old)],['Veículo',NAMES[me.type]]],
+    buttons:[['Correr novamente',startSolo],['Voltar ao menu',toMenu]]});
+}
+function toMenu(){
+  if(solo)return location.reload();
+  hideResults();Object.values(cars).forEach(c=>scene.remove(c.g));cars={};me=snap=null;$('menu').hidden=false;$('hud').textContent='';
+}
 
 // controles
 const K={};let rev=0,res=0,up=0,dn=0,auto=true,prev=[],tele=false;const look={y:0,p:-.3},free=new THREE.Vector3();
@@ -216,7 +243,7 @@ function input(){
 let fps=60,last=performance.now(),acc=0,input0={gas:0,brake:0};
 R.setAnimationLoop(now=>{
   if(now>last)fps+=(1000/(now-last)-fps)*.05;const dt=Math.min(.1,(now-last)/1000);last=now;acc+=dt;
-  while(acc>=DT){acc-=DT;if(solo){if(racing&&!paused){soloStep(input0=input());driftTick()}}else if(racing&&me&&sock.connected){const i=input0=input(),m={seq:++seq,in:i};pending.push(m);if(pending.length>120)pending.shift();sock.emit('input',m);step(me,snap.t<0?{...i,gas:0,brake:1}:i);driftTick()}}
+  while(acc>=DT){acc-=DT;if(solo){if(racing&&!paused&&!finished){soloStep(input0=input());driftTick()}}else if(racing&&me&&!finished&&sock.connected){const i=input0=input(),m={seq:++seq,in:i};pending.push(m);if(pending.length>120)pending.shift();sock.emit('input',m);step(me,snap.t<0?{...i,gas:0,brake:1}:i);driftTick()}}
   for(const p of smoke){p.material.opacity=Math.max(0,p.material.opacity-dt*.4);p.scale.addScalar(dt*2.5)}
   if(!me){ // vitrine cinematográfica
     show??=makeCar($('car').value)??null;
@@ -235,13 +262,18 @@ R.setAnimationLoop(now=>{
     const v=o.view??={...s,x,z,a};const nx=v.x+(x-v.x)*k,nz=v.z+(z-v.z)*k,na=v.a+(a-v.a)*k;Object.assign(v,s,{x:nx,z:nz,a:na});draw(o,v,dt);
   }
   const mine=cars[mySlot()],f=new THREE.Vector3(Math.sin(me.a),0,Math.cos(me.a)),pos=mine.g.position.clone();
-    if(view===0){cam.position.copy(mine.body.localToWorld(new THREE.Vector3(-.4,1.14,-.42)));cam.lookAt(mine.body.localToWorld(new THREE.Vector3(-.4,.82,4)))}
+    if(view===0){cam.position.copy(mine.body.localToWorld(new THREE.Vector3(...CARS[me.type].eye)));cam.lookAt(mine.body.localToWorld(new THREE.Vector3(CARS[me.type].eye[0],.82,4)))}
   else if(view===1){cam.position.copy(mine.body.localToWorld(new THREE.Vector3(0,1.15,.9)));cam.lookAt(pos.clone().addScaledVector(f,20).setY(pos.y+.6))}
-  else if(view===2){cam.position.lerp(pos.clone().addScaledVector(f,-7).setY(pos.y+2.6),1-Math.exp(-7*dt));cam.lookAt(pos.clone().addScaledVector(f,5).setY(pos.y+.8))}
+  else if(view===2){camA??=me.a;const drive=me.a+(me.u>4?Math.atan2(me.v,me.u)*.5:0);camA+=Math.atan2(Math.sin(drive-camA),Math.cos(drive-camA))*(1-Math.exp(-5*dt));
+    cam.position.lerp(pos.clone().add(new THREE.Vector3(Math.sin(camA),0,Math.cos(camA)).multiplyScalar(-6.6-Math.abs(me.u)*.012)).setY(pos.y+2.4),1-Math.exp(-9*dt));cam.lookAt(pos.clone().addScaledVector(f,5).setY(pos.y+.8))}
   else{const d=new THREE.Vector3(Math.sin(look.y)*Math.cos(look.p),Math.sin(look.p),Math.cos(look.y)*Math.cos(look.p)),side=new THREE.Vector3(-d.z,0,d.x).normalize(),m=((K.KeyI?1:0)-(K.KeyK?1:0))*30*dt;
     free.addScaledVector(d,m).addScaledVector(side,((K.KeyL?1:0)-(K.KeyJ?1:0))*30*dt);cam.position.copy(free);cam.lookAt(free.clone().add(d))}
+  // apresentação da largada e giro cinematográfico na chegada
+  const cine=finished||snap.t<-3;
+  if(cine){const e=finished?(now-finishAt)/1000:snap.t+6,ang=me.a+(finished?2.4+e*.28:-.9+e*.55),d=finished?Math.max(4.6,9-e*2):9-e*.9;
+    cam.position.lerp(new THREE.Vector3(pos.x+Math.sin(ang)*d,pos.y+(finished?1.3:2.4),pos.z+Math.cos(ang)*d),1-Math.exp(-4*dt));cam.lookAt(pos.x,pos.y+.6,pos.z)}
   // cockpit: mostra o interior e clareia os vidros só para quem está dentro
-  for(const o of Object.values(cars)){const inside=o===mine&&view===0;if(o.interior)o.interior.visible=inside;for(const [m,a] of o.glass)m.opacity=inside?.07:a}
+  for(const o of Object.values(cars)){const inside=o===mine&&view===0&&!cine;if(o.interior)o.interior.visible=inside;for(const [m,a] of o.glass)m.opacity=inside?.07:a}
   window.__cars=cars;window.__slot=mySlot();
   sun.position.copy(pos).add(new THREE.Vector3(40,70,25));sun.target.position.copy(pos);
   const rpm=me.we*30/Math.PI,gear=me.gear<0?'R':me.gear||'N',kmh=Math.abs(me.u)*3.6|0;
@@ -255,9 +287,10 @@ R.setAnimationLoop(now=>{
   audio.set(rpm,input0.gas,Math.max(...me.slip),Math.abs(me.u),racing,me.gear<0,me.type);window.__audio=audio;
   const cp=snap.cars.find(c=>c.slot===mySlot()).cp,other=snap.cars.find(c=>c.slot!==mySlot());
   $('hud').textContent=`${solo?'':`ping ${rtt|0} ms  `}${fps|0} FPS  ${auto?'automático':'manual'}`+(tele?`\ncarga N ${me.Fz.map(n=>n|0).join(' ')}\nescorregamento ${me.slip.map(n=>n.toFixed(2)).join(' ')}`:'');
-  const t=snap.t,lamp=t<-1.5?0:t<0?1:t<2?2:-1;scenery.light(lamp);
-  $('lights').hidden=lamp<0||!racing;[...$('lights').children].forEach((e,i)=>e.style.background=i===lamp?['#f22','#fb0','#2e6'][i]:'#252830');
-  if(racing){trackLap(cp);
+  const t=snap.t,lamp=t<0?0:t<2?2:-1;scenery.light(lamp);countdown(racing&&!finished?t:null);
+  const mineSnap=snap.cars.find(c=>c.slot===mySlot());if(!solo&&!finished&&mineSnap.time!=null)finish();
+  $('lights').hidden=lamp<0||!racing||finished;[...$('lights').children].forEach((e,i)=>e.style.background=i===lamp?['#f22','#fb0','#2e6'][i]:'#252830');
+  if(racing&&!finished){showHud(t>=-3);trackLap(cp);
     drift.event=driftEvent;driftEvent=null;
     updateHud({car:me,other:solo?null:other?.s,kmh:Math.hypot(me.u,me.v)*3.6,rpm,max:CARS[me.type].max,gear,d:drift,record,dt,
       info:{lap:Math.min(snap.laps,((cp-1)/4|0)+1),laps:snap.laps,pos:solo?0:(!other||cp>=other.cp?1:2),cur:Math.max(0,t-lapStart),best:best()}});

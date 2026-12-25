@@ -1,9 +1,12 @@
 import {pts,nearest,heading,HALF,N} from './track.js';
 export const DT=1/60;
 export const CARS={
- raijin:{assist:4,kf:39000,kr:36000,af:16000,ar:8000,bias:.66,gf:1,gr:1.03,lock:.53,lsd:.3,m:1560,a:1.2,b:1.46,w:.75,h:.5,R:.32,front:.35,final:3.54,gears:[3.83,2.36,1.69,1.31,1,.79],
+ raijin:{eye:[-.4,1.14,-.42],assist:4,kf:39000,kr:36000,af:16000,ar:8000,bias:.66,gf:1,gr:1.03,lock:.53,lsd:.3,m:1560,a:1.2,b:1.46,w:.75,h:.5,R:.32,front:.35,final:3.54,gears:[3.83,2.36,1.69,1.31,1,.79],
   torque:[[800,180],[2000,260],[3200,340],[4400,392],[5600,370],[6800,330],[8000,260]],max:8000},
- kaze:{assist:10,kf:35000,kr:38000,af:13000,ar:10500,bias:.61,gf:1.02,gr:.99,lock:.57,lsd:.5,m:1510,a:1.24,b:1.31,w:.76,h:.48,R:.32,front:0,final:3.27,gears:[3.83,2.36,1.69,1.31,1,.79],
+ supra:{assist:9,eye:[.35,1.08,-.38],hand:3000,kf:40000,kr:41000,af:15000,ar:9500,bias:.63,gf:1.03,gr:1.0,lock:.58,lsd:.45,
+  m:1510,a:1.24,b:1.31,w:.76,h:.47,R:.325,front:0,final:3.13,gears:[3.83,2.36,1.69,1.31,1,.79],
+  torque:[[800,200],[2000,310],[3000,420],[3600,440],[4800,420],[5600,396],[6400,340],[7000,280]],max:7000},
+ kaze:{eye:[-.4,1.14,-.42],assist:10,kf:35000,kr:38000,af:13000,ar:10500,bias:.61,gf:1.02,gr:.99,lock:.57,lsd:.5,m:1510,a:1.24,b:1.31,w:.76,h:.48,R:.32,front:0,final:3.27,gears:[3.83,2.36,1.69,1.31,1,.79],
   torque:[[800,190],[2000,300],[3600,430],[4800,427],[5600,410],[6800,330],[7200,290]],max:7200}};
 const clamp=(x,a,b)=>x<a?a:x>b?b:x, RPM=30/Math.PI;
 function curve(t,x){let i=1;while(i<t.length-1&&t[i][0]<x)i++;const [a,b]=[t[i-1],t[i]];return a[1]+(b[1]-a[1])*clamp((x-a[0])/(b[0]-a[0]),0,1)}
@@ -25,7 +28,8 @@ export function step(s,inp){
   s.bk+=clamp(clamp(+inp.brake||0,0,1)-s.bk,-12*DT,7*DT);
   const brake=s.bk, gas0=s.gs*(s.gear<0?clamp((8.3+s.u)/2,0,1):1); // ré limitada a ~30 km/h
   for(let k=0;k<16;k++){
-    s.st+=clamp(clamp(+inp.steer||0,-1,1)-s.st,-3*dt,3*dt);
+    const want=clamp(+inp.steer||0,-1,1),rate=want*s.st<0||Math.abs(want)<Math.abs(s.st)?5:3; // volta e contraesterço mais rápidos
+    s.st+=clamp(want-s.st,-rate*dt,rate*dt);
     // ângulo de derrapagem: só em drift há mais esterço de contraesterço e ajuda contra rodada
     const beta=s.u>5?Math.atan2(s.v,s.u):0, slide=Math.max(0,Math.abs(beta)-.15);
     s.lk=c.lock/(1+Math.abs(s.u)/45)+(s.st*beta>0?Math.min(.35,slide):0);
@@ -76,7 +80,7 @@ export function step(s,inp){
       const bx=fl*cs-ft*sn,by=fl*sn+ft*cs;Fx+=bx;Fy+=by;Mz+=x*by-y*bx;
       s.om[i]+=(tq[i]-fl*c.R)/Iw*dt;
       let Tb=brake*3600*(i<2?c.bias:1-c.bias);
-      if(i>1&&inp.hand)Tb+=2600;
+      if(i>1&&inp.hand)Tb+=c.hand??2600;
       const db=Tb/Iw*dt;
       s.om[i]=Math.abs(s.om[i])<=db?0:s.om[i]-Math.sign(s.om[i])*db;
       s.slip[i]=Math.min(sl,5);

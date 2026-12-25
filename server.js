@@ -30,14 +30,15 @@ io.on('connection',sock=>{
   });
   sock.on('start',()=>{
     if(!p||p.slot||r.racing||r.players.length<2)return;
-    r.racing=true;r.t=-3;
-    for(const x of r.players)Object.assign(x,{s:spawn(x.car,x.slot),cp:1,time:null,seq:0,got:0,q:[],in:null,primed:false,idle:0});
+    r.racing=true;r.t=-6;r.endAt=null;
+    for(const x of r.players)Object.assign(x,{s:spawn(x.car,x.slot),cp:1,time:null,best:null,lapStart:0,laps:0,drift:0,seq:0,got:0,q:[],in:null,primed:false,idle:0});
     io.to(r.code).emit('go');
   });
   sock.on('input',m=>{
     if(!p||!r.racing||!m?.in||!(m.seq>p.got))return;
     p.got=m.seq;if(p.q.length<30)p.q.push(m);
   });
+  sock.on('score',v=>{if(p&&r.racing&&Number.isFinite(v))p.drift=Math.max(0,Math.min(1e7,v|0))});
   sock.on('ping2',ack=>typeof ack==='function'&&ack());
   sock.on('disconnect',()=>{
     if(!p||p.sock!==sock)return;
@@ -61,8 +62,10 @@ function tick(r){
     while(p.q.length>6)m=p.q.shift();
     if(m){p.in=m.in;p.seq=m.seq;p.idle=0}else{p.primed=false;p.idle++}
     const inp=!p.in||p.idle>30?{...IDLE,up:p.s.up,dn:p.s.dn,rev:p.s.rev,res:p.s.res}:p.in;
-    step(p.s,r.t<0?{...inp,gas:0,brake:1}:inp);
+    step(p.s,r.t<0?{...inp,gas:0,brake:1,res:p.s.res}:p.time!==null?{...inp,gas:0,brake:.4,steer:0,hand:false}:inp);
     if((p.s.i*4/600|0)===p.cp%4)p.cp++;
+    const lap=(p.cp-1)/4|0;
+    if(lap>p.laps){const t=r.t-p.lapStart;p.laps=lap;p.lapStart=r.t;if(p.best===null||t<p.best)p.best=t}
     if(p.time===null&&(p.cp-1)/4>=r.laps)p.time=r.t;
   }
     const [a,b]=r.players;
@@ -79,9 +82,13 @@ function tick(r){
     }
 }
 function snapshot(r){
-    for(const p of r.players)p.sock?.volatile.emit('snap',{t:r.t,ack:p.seq,laps:r.laps,cars:r.players.map(x=>({slot:x.slot,cp:x.cp,s:x.s}))});
-    if(r.players.every(x=>x.time!==null)||r.players.some(x=>x.time!==null&&r.t-x.time>30)){
-      r.racing=false;io.to(r.code).emit('results',{times:r.players.map(x=>({slot:x.slot,time:x.time}))});lobby(r);
+    for(const p of r.players)p.sock?.volatile.emit('snap',{t:r.t,ack:p.seq,laps:r.laps,cars:r.players.map(x=>({slot:x.slot,cp:x.cp,time:x.time,s:x.s}))});
+    const done=r.players.every(x=>x.time!==null)||r.players.some(x=>x.time!==null&&r.t-x.time>30);
+    if(done)r.endAt??=r.t+2; // espera os pontos de drift chegarem
+    if(r.endAt!==null&&r.t>=r.endAt){
+      r.racing=false;
+      const list=r.players.map(x=>({slot:x.slot,car:x.car,time:x.time,best:x.best,drift:x.drift})).sort((a,b)=>(a.time??1e9)-(b.time??1e9));
+      io.to(r.code).emit('results',{list});lobby(r);
     }
 }
 setInterval(()=>{

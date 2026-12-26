@@ -43,3 +43,11 @@ Testes: `npm test`, `python3 test/browser.py`, `python3 test/drift_browser.py`.
 Toyota Supra: "94' Toyota Supra" de DRIVER-FIRE (https://sketchfab.com/3d-models/94-toyota-supra-708716e072844cfaabd0a62111c12fb0), CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). Modificado: menos polígonos, texturas de até 512 px, rodas e volante separados, luzes de ré. Gerado por `tools/supra.py`.
 O Supra usa o motor sintetizado genérico; não há gravação autorizada do 2JZ-GTE.
 Largada: 3 s de apresentação e 3 s de contagem, controlados pelo servidor (no solo, pelo navegador).
+
+## v10
+Novos carros:
+- "2000 Ford Mustang SVT Cobra R", Ddiaz Design, https://sketchfab.com/3d-models/2000-ford-mustang-svt-cobra-r-b47749527ffe47ef987bb0f50561afb7 — CC BY-NC-SA 4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/). Uso NÃO comercial; o modelo adaptado (mustang.glb) continua sob a mesma licença.
+- Modelo de 1970 Dodge Charger R/T, Emmanual Robinson, Jr., https://sketchfab.com/3d-models/dominic-torettos-1970-dodge-charger-rt-fast-x-0e2c80e2928d4b76b49914db5bbb47ca — CC BY 4.0. É réplica de um carro de filme; os direitos do filme e das marcas não são cobertos.
+Modificados: rodas separadas, escala, menos polígonos, texturas até 512 px, lâmpadas. Gerados por `tools/muscle.py` (os GLB originais vão em tools/source/).
+Sem gravações próprias: os dois usam o motor sintetizado genérico.
+Ping: depende da distância até o servidor. Para quem joga no Brasil, escolha no Render a região Virginia.

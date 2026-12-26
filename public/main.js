@@ -6,7 +6,7 @@ import {showHud,updateHud} from './hud.js';
 import {beep,countdown,showResults,hideResults,fmt as tempo} from './race.js';
 import {spawn,step,DT,CARS} from './physics.js';
 import {pts,heading} from './track.js';
-const $=i=>document.getElementById(i),sock=window.io?window.io():{on(){},emit(){},connected:false}; // o modo solo não depende disto
+const $=i=>document.getElementById(i),sock=window.io?window.io({transports:['websocket','polling']}):{on(){},emit(){},connected:false}; // o modo solo não depende disto
 const R=new THREE.WebGLRenderer({antialias:true});R.toneMapping=THREE.ACESFilmicToneMapping;R.shadowMap.enabled=true;document.body.prepend(R.domElement);
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(68,1,.08,1500);
 const resize=()=>{const q=+$('quality').value;R.setPixelRatio(Math.min(devicePixelRatio,[.75,1,2][q]));R.setSize(innerWidth,innerHeight);sun.castShadow=q>0;sun.shadow.mapSize.set(q>1?4096:2048,q>1?4096:2048);sun.shadow.map?.dispose();sun.shadow.map=null;cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()};
@@ -31,11 +31,11 @@ const applyQuality=()=>{resize();scenery.quality(+$('quality').value)};$('qualit
 // carros modelados no Blender (tools/cars.py)
 const dash=document.createElement('canvas');dash.width=512;dash.height=192;const dg=dash.getContext('2d'),dashT=new THREE.CanvasTexture(dash);dashT.colorSpace=THREE.SRGBColorSpace;dashT.flipY=false;
 const loader=new GLTFLoader(),models={};
-const FILES={raijin:'r34',kaze:'kaze',supra:'supra'};
-const NAMES={raijin:'Skyline R34 GT-R',supra:'Toyota Supra MK4',kaze:'Kaze'};
-for(const t in CARS)loader.load(`models/${FILES[t]}.glb`,m=>models[t]=m.scene,undefined,()=>say('Falha ao carregar o modelo '+FILES[t]));
+const FILES={raijin:'r34',kaze:'kaze',supra:'supra',mustang:'mustang',charger:'charger'};
+const NAMES={raijin:'Skyline R34 GT-R',supra:'Toyota Supra MK4',kaze:'Kaze',mustang:'Mustang SVT Cobra R',charger:'Dodge Charger R/T 1970'};
+const asked=new Set(),load=t=>{if(!asked.has(t)){asked.add(t);loader.load(`models/${FILES[t]}.glb`,m=>models[t]=m.scene,undefined,()=>(asked.delete(t),say('Falha ao carregar o modelo '+FILES[t])));}};
 function makeCar(type){
-  if(!models[type])return;
+  if(!models[type])return load(type);
   const c=CARS[type],g=new THREE.Group(),body=models[type].clone(true);g.add(body);
   const wheel=body.getObjectByName('wheel'),sw=body.getObjectByName('steering')||new THREE.Group();wheel?.removeFromParent();
   const lights={brakelight:[],reverselight:[]},glass=[],interior=body.getObjectByName('interior');
@@ -80,21 +80,21 @@ const entered=r=>{if(r.error)return say(r.error);sess=r};
 $('create').onclick=()=>sock.emit('create',{car:$('car').value,laps:+$('laps').value},entered);
 $('join').onclick=()=>sock.emit('join',{car:$('car').value,code:$('code').value.trim()},entered);
 $('start').onclick=()=>sock.emit('start');
-sock.on('room',r=>{$('start').hidden=sess?.slot!==0;$('start').disabled=r.players.length<2;say(`Sala ${r.code} (${r.laps} voltas)\n`+r.players.map(p=>`Jogador ${p.slot+1}: ${NAMES[p.car]}${p.online?'':' (reconectando)'}`).join('\n'))});
+sock.on('room',r=>{r.players.forEach(p=>load(p.car));$('start').hidden=sess?.slot!==0;$('start').disabled=r.players.length<2;say(`Sala ${r.code} (${r.laps} voltas)\n`+r.players.map(p=>`Jogador ${p.slot+1}: ${NAMES[p.car]}${p.online?'':' (reconectando)'}`).join('\n'))});
 sock.on('connect',()=>sess&&sock.emit('rejoin',sess,r=>r.error&&location.reload()));
 setInterval(()=>{const t=performance.now();sock.connected&&sock.emit('ping2',()=>rtt=performance.now()-t)},1000);
 sock.on('go',()=>begin());
 function begin(){
   finished=false;camA=null;hideResults();$('menu').hidden=true;
   drift=newDrift();showHud(true);
-  Object.values(cars).forEach(c=>scene.remove(c.g));cars={};me=snap=null;pending=[];seq=0;up=dn=rev=res=0;off.x=off.z=0;racing=true;skid.count=sk=0;$('menu').hidden=true;
+  Object.values(cars).forEach(drop);cars={};me=snap=null;pending=[];seq=0;up=dn=rev=res=0;off.x=off.z=0;racing=true;skid.count=sk=0;$('menu').hidden=true;
   audio??=makeAudio();audio.c.resume();
-  if(show){scene.remove(show.g);show=null}lapStart=0;lastCp=1;lastLap=null;$('pause').hidden=true;paused=false;
+  if(show){drop(show);show=null}lapStart=0;lastCp=1;lastLap=null;$('pause').hidden=true;paused=false;
 }
 sock.on('snap',m=>{
   snap=m;at=performance.now();
   for(const c of m.cars){
-    cars[c.slot]??=makeCar(c.s.type);if(!cars[c.slot])return;
+    cars[c.slot]??=makeCar(c.s.type);
     if(c.slot===mySlot()){ // reconciliação: parte do estado do servidor e repete o que ainda não foi confirmado
       pending=pending.filter(p=>p.seq>m.ack);const old=me;me=structuredClone(c.s);
       for(const p of pending)step(me,m.t<0?{...p.in,gas:0,brake:1}:p.in);
@@ -174,10 +174,10 @@ const mySlot=()=>sess?.slot??0;
 const bestKey=()=>'jdm-best-'+$('car').value,best=()=>{try{return +sessionStorage.getItem(bestKey())||null}catch{return null}};
 const panel=id=>{for(const p of ['pMulti','pGarage','pConfig'])$(p).hidden=p!==id};
 $('mMulti').onclick=()=>panel('pMulti');$('mGarage').onclick=()=>panel('pGarage');$('mConfig').onclick=()=>panel('pConfig');
-$('car').onchange=()=>{if(show){scene.remove(show.g);show=null}};
+$('car').onchange=()=>{if(show){drop(show);show=null}};
 function startSolo(){
   if(sess)return say('Você está em uma sala. Recarregue a página para jogar solo.');
-  if(!models[$('car').value])return say('Carregando o carro…');
+  if(!models[$('car').value]){load($('car').value);say('Carregando o carro…');return setTimeout(startSolo,300)}
   begin();me=spawn($('car').value,0);cars[0]=makeCar(me.type);solo={t:-6,cp:1,laps:+$('laps').value};snap={t:-6,laps:solo.laps,cars:[{slot:0,cp:1,s:me}]};
 }
 $('mSolo').onclick=startSolo;$('restart').onclick=startSolo;$('quit').onclick=()=>location.reload();
@@ -220,8 +220,10 @@ function soloResults(){
 }
 function toMenu(){
   if(solo)return location.reload();
-  hideResults();Object.values(cars).forEach(c=>scene.remove(c.g));cars={};me=snap=null;$('menu').hidden=false;$('hud').textContent='';
+  hideResults();Object.values(cars).forEach(drop);cars={};me=snap=null;$('menu').hidden=false;$('hud').textContent='';
 }
+
+const drop=c=>{scene.remove(c.g);for(const m of [...c.glass.map(g=>g[0]),...c.lights.brakelight,...c.lights.reverselight])m.dispose()};
 
 // controles
 const K={};let rev=0,res=0,up=0,dn=0,auto=true,prev=[],tele=false;const look={y:0,p:-.3},free=new THREE.Vector3();
@@ -254,14 +256,16 @@ R.setAnimationLoop(now=>{
     sun.position.set(x+30,y+45,z+20);sun.target.position.set(x,y,z);return R.render(scene,cam)}
   if(cam.view?.enabled)cam.clearViewOffset();
   for(const c of snap.cars){
-    const o=cars[c.slot];
+    const o=cars[c.slot];if(!o)continue;
     if(c.slot===mySlot()){const d=Math.exp(-10*dt);off.x*=d;off.z*=d;draw(o,{...me,x:me.x+off.x,z:me.z+off.z},dt);continue}
-    // compensação de latência: extrapola pela idade do pacote e suaviza
-    const s=c.s,age=Math.min(.2,(now-at+rtt/2)/1000),k=1-Math.exp(-15*dt);
-    const x=s.x+(s.u*Math.sin(s.a)+s.v*Math.cos(s.a))*age,z=s.z+(s.u*Math.cos(s.a)-s.v*Math.sin(s.a))*age,a=s.a+s.r*age;
-    const v=o.view??={...s,x,z,a};const nx=v.x+(x-v.x)*k,nz=v.z+(z-v.z)*k,na=v.a+(a-v.a)*k;Object.assign(v,s,{x:nx,z:nz,a:na});draw(o,v,dt);
+    // interpola o adversário no relógio do servidor, um pouco no passado, para não tremer
+    const at_=o.buf??=[];if(at_.at(-1)?.t!==snap.t){if(at_.at(-1)?.t>snap.t)at_.length=0;at_.push({t:snap.t,s:c.s});if(at_.length>20)at_.shift()}
+    const latest=snap.t+(now-at)/1000-.085;o.clock=o.clock==null||Math.abs(o.clock-latest)>.25?latest:o.clock+dt+(latest-o.clock-dt)*.06;
+    let k=at_.findIndex(e=>e.t>o.clock);if(k<0)k=at_.length-1;const A=at_[Math.max(0,k-1)],B=at_[k],span=B.t-A.t||1,f=Math.max(0,Math.min(1+.1/span,(o.clock-A.t)/span));
+    const lerp=(p,q)=>p+(q-p)*f,turn=Math.atan2(Math.sin(B.s.a-A.s.a),Math.cos(B.s.a-A.s.a));
+    draw(o,{...B.s,x:lerp(A.s.x,B.s.x),z:lerp(A.s.z,B.s.z),a:A.s.a+turn*f,h:lerp(A.s.h,B.s.h),p:lerp(A.s.p,B.s.p),q:lerp(A.s.q,B.s.q)},dt);
   }
-  const mine=cars[mySlot()],f=new THREE.Vector3(Math.sin(me.a),0,Math.cos(me.a)),pos=mine.g.position.clone();
+  const mine=cars[mySlot()];if(!mine)return;const f=new THREE.Vector3(Math.sin(me.a),0,Math.cos(me.a)),pos=mine.g.position.clone();
     if(view===0){cam.position.copy(mine.body.localToWorld(new THREE.Vector3(...CARS[me.type].eye)));cam.lookAt(mine.body.localToWorld(new THREE.Vector3(CARS[me.type].eye[0],.82,4)))}
   else if(view===1){cam.position.copy(mine.body.localToWorld(new THREE.Vector3(0,1.15,.9)));cam.lookAt(pos.clone().addScaledVector(f,20).setY(pos.y+.6))}
   else if(view===2){camA??=me.a;const drive=me.a+(me.u>4?Math.atan2(me.v,me.u)*.5:0);camA+=Math.atan2(Math.sin(drive-camA),Math.cos(drive-camA))*(1-Math.exp(-5*dt));

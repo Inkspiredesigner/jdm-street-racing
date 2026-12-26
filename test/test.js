@@ -5,7 +5,7 @@ import {io} from 'socket.io-client';
 const base={gas:0,brake:0,steer:0,clutch:0,hand:false,auto:true,up:0,dn:0};
 // manobras em área livre: reposiciona o carro para não bater no muro
 const run=(s,sec,inp,f)=>{for(let i=0;i<sec*60;i++){step(s,{...base,...inp});s.x=0;s.z=60;s.off=false;f?.(i/60)}};
-for(const type of ['raijin','kaze','supra']){
+for(const type of ['raijin','kaze','supra','mustang','charger']){
   const s=car(type,0);let t100=0;run(s,2,{});
   run(s,12,{gas:1},t=>{if(!t100&&s.u>27.78)t100=t});
   const v=s.u;let d=0,front=0,rear=0;
@@ -21,7 +21,7 @@ for(const type of ['raijin','kaze','supra']){
   assert(Math.abs(s.u)<1,'frenagem');assert(c.r>.05&&c.Fz[1]>c.Fz[0],'curva');
   assert(Object.values(c).flat().every(x=>typeof x!=='number'||Number.isFinite(x)));
 }
-for(const type of ['raijin','kaze','supra'])for(const auto of [true,false]){
+for(const type of ['raijin','kaze','supra','mustang','charger'])for(const auto of [true,false]){
   const s=car(type,0);run(s,3,{gas:1,auto});
   run(s,.2,{rev:1,auto});assert(s.gear>0,'ré bloqueada em movimento');
   run(s,8,{brake:1,rev:1,auto});run(s,.5,{rev:2,auto});assert.equal(s.gear,-1,'ré parado');
@@ -41,11 +41,21 @@ console.log('ré ok: manual e automático');
   for(let i=0;i<60;i++)driftStep(d,fake(),1/60);driftStep(d,fake({u:-5}),1/60);assert(d.combo===0&&d.total===before,'rodada perde o combo');
   const n=newDrift();for(let i=0;i<120;i++)driftStep(n,fake({u:1,v:-1,r:3}),1/60);assert(n.combo===0,'girar no eixo não pontua');
   // com a física real, nos dois carros
-  for(const type of ['kaze','raijin','supra']){const s=car(type,0),p=newDrift();for(let i=0;i<900&&s.u<22;i++){step(s,{...base,gas:1});s.x=0;s.z=60;s.off=false}
+  for(const type of ['kaze','raijin','supra','mustang','charger']){const s=car(type,0),p=newDrift();for(let i=0;i<900&&s.u<22;i++){step(s,{...base,gas:1});s.x=0;s.z=60;s.off=false}
     for(let i=0;i<480;i++){const beta=Math.atan2(s.v,Math.abs(s.u)),T=i/60;step(s,{...base,gas:T<.4?.5:.8,hand:T<.4,steer:T<.6?1:Math.max(-1,Math.min(1,1.5*(beta+.5)))});s.x=0;s.z=60;s.off=false;driftStep(p,s,1/60)}
     console.log(type,'drift: pontos',p.total+(p.combo|0),'multiplicador',p.mult);assert(p.total+p.combo>500,'drift pontua '+type)}
 }
 console.log('drift ok');
+{const {nearest,pts,HALF}=await import('../public/track.js');const {CARS}=await import('../public/physics.js');
+  for(const type of Object.keys(CARS)){
+    // volante todo virado e acelerador a fundo, sem contraesterçar: não pode rodar
+    const s=car(type,0);for(let i=0;i<900&&s.u<20;i++){step(s,{...base,gas:1});s.x=0;s.z=60}
+    let max=0;for(let i=0;i<360;i++){step(s,{...base,gas:1,hand:i<24,steer:1});s.x=0;s.z=60;if(Math.hypot(s.u,s.v)>4)max=Math.max(max,Math.abs(Math.atan2(s.v,s.u))*57.3)}
+    // contra o muro, de frente: a lataria não passa do guard-rail
+    const w=car(type,0);let out=0;w.a+=Math.PI/2;for(let i=0;i<300;i++){step(w,{...base,gas:1});const n=nearest(w.x,w.z),[px,pz]=pts[n.i],ux=(w.x-px)/n.d,uz=(w.z-pz)/n.d;out=Math.max(out,n.d+Math.abs(Math.sin(w.a)*ux+Math.cos(w.a)*uz)*CARS[type].len/2)}
+    console.log(type,'ângulo máx sem contraesterço',max|0,'° | ponta do carro até',out.toFixed(1),'m (rail',HALF+5.1,')');
+    assert(max<100,'rodou '+type);assert(out<HALF+5.6,'atravessou '+type);
+  }}
 const srv=spawn('node',['server.js'],{env:{...process.env,PORT:'3999'}});
 await new Promise(r=>srv.stdout.once('data',r));
 try{

@@ -1,12 +1,18 @@
 import {pts,nearest,heading,HALF,N} from './track.js';
 export const DT=1/60;
 export const CARS={
- raijin:{eye:[-.4,1.14,-.42],assist:4,kf:39000,kr:36000,af:16000,ar:8000,bias:.66,gf:1,gr:1.03,lock:.53,lsd:.3,m:1560,a:1.2,b:1.46,w:.75,h:.5,R:.32,front:.35,final:3.54,gears:[3.83,2.36,1.69,1.31,1,.79],
+ raijin:{len:4.6,wid:1.78,eye:[-.4,1.14,-.42],assist:4,kf:39000,kr:36000,af:16000,ar:8000,bias:.66,gf:1,gr:1.03,lock:.53,lsd:.3,m:1560,a:1.2,b:1.46,w:.75,h:.5,R:.32,front:.35,final:3.54,gears:[3.83,2.36,1.69,1.31,1,.79],
   torque:[[800,180],[2000,260],[3200,340],[4400,392],[5600,370],[6800,330],[8000,260]],max:8000},
- supra:{assist:9,eye:[.35,1.08,-.38],hand:3000,kf:40000,kr:41000,af:15000,ar:9500,bias:.63,gf:1.03,gr:1.0,lock:.58,lsd:.45,
+ mustang:{assist:12,eye:[.36,1.09,-.35],len:4.65,wid:1.86,hand:3000,kf:42000,kr:40000,af:17000,ar:9000,bias:.66,gf:1.04,gr:1.02,lock:.6,lsd:.45,
+  m:1630,a:1.11,b:1.46,w:.76,h:.5,R:.343,front:0,final:3.55,gears:[2.97,2.07,1.43,1,.8,.63],
+  torque:[[800,330],[2000,440],[3000,490],[4250,522],[5200,480],[6250,440],[6500,400]],max:6500},
+ charger:{assist:12,eye:[.38,1.14,-.3],len:5.28,wid:1.95,hand:3200,cd:.56,iz:2.1,kf:38000,kr:36000,af:13000,ar:7000,bias:.68,gf:.93,gr:.94,lock:.55,lsd:.35,
+  m:1750,a:1.28,b:1.69,w:.76,h:.55,R:.355,front:0,final:3.54,gears:[2.66,1.91,1.39,1],
+  torque:[[800,480],[2000,610],[3200,650],[4000,620],[4600,570],[5500,440]],max:5500},
+ supra:{len:4.52,wid:1.81,assist:15,eye:[.35,1.08,-.38],hand:3000,kf:40000,kr:41000,af:15000,ar:9500,bias:.63,gf:1.03,gr:1.0,lock:.58,lsd:.45,
   m:1510,a:1.24,b:1.31,w:.76,h:.47,R:.325,front:0,final:3.13,gears:[3.83,2.36,1.69,1.31,1,.79],
   torque:[[800,200],[2000,310],[3000,420],[3600,440],[4800,420],[5600,396],[6400,340],[7000,280]],max:7000},
- kaze:{eye:[-.4,1.14,-.42],assist:10,kf:35000,kr:38000,af:13000,ar:10500,bias:.61,gf:1.02,gr:.99,lock:.57,lsd:.5,m:1510,a:1.24,b:1.31,w:.76,h:.48,R:.32,front:0,final:3.27,gears:[3.83,2.36,1.69,1.31,1,.79],
+ kaze:{len:4.3,wid:1.85,eye:[-.4,1.14,-.42],assist:10,kf:35000,kr:38000,af:13000,ar:10500,bias:.61,gf:1.02,gr:.99,lock:.57,lsd:.5,m:1510,a:1.24,b:1.31,w:.76,h:.48,R:.32,front:0,final:3.27,gears:[3.83,2.36,1.69,1.31,1,.79],
   torque:[[800,190],[2000,300],[3600,430],[4800,427],[5600,410],[6800,330],[7200,290]],max:7200}};
 const clamp=(x,a,b)=>x<a?a:x>b?b:x, RPM=30/Math.PI;
 function curve(t,x){let i=1;while(i<t.length-1&&t[i][0]<x)i++;const [a,b]=[t[i-1],t[i]];return a[1]+(b[1]-a[1])*clamp((x-a[0])/(b[0]-a[0]),0,1)}
@@ -31,7 +37,7 @@ export function step(s,inp){
     const want=clamp(+inp.steer||0,-1,1),rate=want*s.st<0||Math.abs(want)<Math.abs(s.st)?5:3; // volta e contraesterço mais rápidos
     s.st+=clamp(want-s.st,-rate*dt,rate*dt);
     // ângulo de derrapagem: só em drift há mais esterço de contraesterço e ajuda contra rodada
-    const beta=s.u>5?Math.atan2(s.v,s.u):0, slide=Math.max(0,Math.abs(beta)-.15);
+    const beta=s.u>0&&Math.hypot(s.u,s.v)>5?Math.atan2(s.v,s.u):0, slide=Math.max(0,Math.abs(beta)-.15);
     s.lk=c.lock/(1+Math.abs(s.u)/45)+(s.st*beta>0?Math.min(.35,slide):0);
     const delta=s.st*s.lk;
     const rpm=s.we*RPM, speed=Math.hypot(s.u,s.v);
@@ -65,7 +71,7 @@ export function step(s,inp){
       const front=i<2,kS=front?c.kf:c.kr,vel=s.dh-s.dp*x+s.dq*y;
       s.Fz[i]=Math.max(0,c.m*g*(front?c.b:c.a)/L/2-kS*dz[i]-3600*vel+Math.max(0,-dz[i]-.07)*90000-(front?c.af:c.ar)*(dz[i]-dz[i^1]));
     });
-    const surf=s.off?.55:1;
+    const surf=1-.45*clamp(((s.d??0)-HALF+.5)/1.5,0,1);
     let Fx=0,Fy=0,Mz=0;
     P.forEach(([x,y],i)=>{
       const d=i<2?delta:0,cs=Math.cos(d),sn=Math.sin(d),wx=s.u-s.r*y,wy=s.v+s.r*x;
@@ -86,21 +92,24 @@ export function step(s,inp){
       s.slip[i]=Math.min(sl,5);
       s.T[i]+=(Math.abs(fl*(s.om[i]*c.R-vl))+Math.abs(ft*vt))*.00009*dt-(s.T[i]-40)*(.01+speed*.0006)*dt;
     });
-    const drag=.42*speed,roll=clamp(s.u*2,-1,1)*c.m*g*(s.off?.08:.013),down=.35*s.u*s.u;
+    const drag=(c.cd??.42)*speed,roll=clamp(s.u*2,-1,1)*c.m*g*(s.off?.08:.013),down=.35*s.u*s.u;
     const ax=(Fx-drag*s.u-roll)/c.m,ay=(Fy-drag*s.v)/c.m;
-    s.u+=(ax+s.r*s.v)*dt;s.v+=(ay-s.r*s.u)*dt;s.r+=Mz/(c.m*1.6)*dt;
+    s.u+=(ax+s.r*s.v)*dt;s.v+=(ay-s.r*s.u)*dt;s.r+=Mz/(c.m*(c.iz??1.6))*dt;
     const sumF=s.Fz.reduce((a,b)=>a+b);
     s.dh+=((sumF-c.m*g)/c.m-down/c.m)*dt;
     s.dp+=(-P.reduce((t,w,i)=>t+w[0]*s.Fz[i],0)-Fx*c.h)/(c.m*1.8)*dt;
     s.dq+=(P.reduce((t,w,i)=>t+w[1]*s.Fz[i],0)+Fy*c.h)/(c.m*.45)*dt;
     s.h+=s.dh*dt;s.p+=s.dp*dt;s.q+=s.dq*dt;
     if(s.r*beta<0)s.r*=1-Math.min(.5,c.assist*Math.max(0,Math.abs(beta)-.6)*dt);
+    if(s.r*beta<0&&Math.abs(beta)>0.88)s.r*=1-Math.min(.5,80*(Math.abs(beta)-0.88)*dt);
     s.a+=s.r*dt;
     const sn=Math.sin(s.a),cs=Math.cos(s.a);
     s.x+=(s.u*sn+s.v*cs)*dt;s.z+=(s.u*cs-s.v*sn)*dt;
   }
   // grama e muro
-  const near=nearest(s.x,s.z),lim=HALF+4;s.off=near.d>HALF;s.i=near.i;
+  const near=nearest(s.x,s.z);s.off=near.d>HALF;s.i=near.i;s.d=near.d;
+  const [qx,qz]=pts[near.i],ux=(s.x-qx)/(near.d||1),uz=(s.z-qz)/(near.d||1),fs=Math.sin(s.a),fc=Math.cos(s.a);
+  const lim=HALF+4.95-Math.abs(fs*ux+fc*uz)*c.len/2-Math.abs(fc*ux-fs*uz)*c.wid/2; // para a lataria no guard-rail
   if(near.d>lim){
     const [px,pz]=pts[near.i],nx=(s.x-px)/near.d,nz=(s.z-pz)/near.d,sn=Math.sin(s.a),cs=Math.cos(s.a);
     let vx=s.u*sn+s.v*cs,vz=s.u*cs-s.v*sn;const out=vx*nx+vz*nz;

@@ -26,11 +26,11 @@ io.on('connection',sock=>{
   sock.on('rejoin',(d,ack)=>{
     const room=rooms.get(d?.code),me=room?.players.find(x=>x.token===d.token);
     if(!me)return ack?.({error:'Sala expirada.'});
-    r=room;p=me;p.sock=sock;sock.join(r.code);ack?.({});lobby(r);
+    r=room;p=me;p.sock=sock;sock.join(r.code);ack?.({racing:r.racing});lobby(r);if(!r.racing&&r.last)sock.emit('results',r.last); // resultado perdido na queda
   });
   sock.on('start',()=>{
     if(!p||p.slot||r.racing||r.players.length<2)return;
-    r.racing=true;r.t=-6;r.endAt=null;
+    r.last=null;r.racing=true;r.t=-6;r.endAt=null;
     for(const x of r.players)Object.assign(x,{s:spawn(x.car,x.slot),cp:1,time:null,best:null,lapStart:0,laps:0,drift:0,seq:0,got:0,q:[],in:null,primed:false,idle:0});
     io.to(r.code).emit('go');
   });
@@ -69,26 +69,32 @@ function tick(r){
     if(p.time===null&&(p.cp-1)/4>=r.laps)p.time=r.t;
   }
     const [a,b]=r.players;
-    if(a&&b){ // colisão entre carros, decidida só no servidor
-      const dx=b.s.x-a.s.x,dz=b.s.z-a.s.z,d=Math.hypot(dx,dz);
-      if(d>0&&d<2.4){
-        const nx=dx/d,nz=dz/d,vel=s=>[s.u*Math.sin(s.a)+s.v*Math.cos(s.a),s.u*Math.cos(s.a)-s.v*Math.sin(s.a)];
-        const va=vel(a.s),vb=vel(b.s),j=Math.max(0,(va[0]-vb[0])*nx+(va[1]-vb[1])*nz)*.6;
-        for(const [s,v,k] of [[a.s,va,-1],[b.s,vb,1]]){
-          const x=v[0]+k*j*nx,z=v[1]+k*j*nz,sn=Math.sin(s.a),cs=Math.cos(s.a);
-          s.u=x*sn+z*cs;s.v=x*cs-z*sn;s.x+=k*nx*(2.4-d)/2;s.z+=k*nz*(2.4-d)/2;
-        }
-      }
-    }
+  if(a&&b)collide(a.s,b.s); // colisão entre carros, decidida só no servidor
 }
+// cada carro vale dois círculos (frente e traseira)
+function collide(a,b){
+  const ends=s=>[-1,1].map(k=>{const o=(CARS[s.type].len/2-.95)*k;return [s.x+Math.sin(s.a)*o,s.z+Math.cos(s.a)*o]});
+  let hit=null;
+  for(const p of ends(a))for(const q of ends(b)){const dx=q[0]-p[0],dz=q[1]-p[1],d=Math.hypot(dx,dz),over=1.9-d;if(d>0&&over>0&&(!hit||over>hit.over))hit={nx:dx/d,nz:dz/d,over}}
+  if(!hit)return;
+  const {nx,nz,over}=hit,vel=s=>[s.u*Math.sin(s.a)+s.v*Math.cos(s.a),s.u*Math.cos(s.a)-s.v*Math.sin(s.a)];
+  const va=vel(a),vb=vel(b),ma=CARS[a.type].m,mb=CARS[b.type].m,j=Math.max(0,(va[0]-vb[0])*nx+(va[1]-vb[1])*nz)*1.2/(1/ma+1/mb);
+  for(const [s,v,k,m] of [[a,va,-1,ma],[b,vb,1,mb]]){
+    const x=v[0]+k*j*nx/m,z=v[1]+k*j*nz/m,sn=Math.sin(s.a),cs=Math.cos(s.a);
+    s.u=x*sn+z*cs;s.v=x*cs-z*sn;s.x+=k*nx*over/2;s.z+=k*nz*over/2;
+  }
+}
+const round=s=>JSON.parse(JSON.stringify(s,(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v));
+const SEEN=['type','x','z','a','u','v','r','h','p','q','om','st','lk','slip','gear','bk','i'];
+const view=s=>round(Object.fromEntries(SEEN.map(k=>[k,s[k]])));
 function snapshot(r){
-    for(const p of r.players)p.sock?.volatile.emit('snap',{t:r.t,ack:p.seq,laps:r.laps,cars:r.players.map(x=>({slot:x.slot,cp:x.cp,time:x.time,s:x.s}))});
+    for(const p of r.players)p.sock?.volatile.emit('snap',{t:r.t,ack:p.seq,laps:r.laps,cars:r.players.map(x=>({slot:x.slot,cp:x.cp,time:x.time,s:x===p?round(x.s):view(x.s)}))});
     const done=r.players.every(x=>x.time!==null)||r.players.some(x=>x.time!==null&&r.t-x.time>30);
     if(done)r.endAt??=r.t+2; // espera os pontos de drift chegarem
     if(r.endAt!==null&&r.t>=r.endAt){
       r.racing=false;
       const list=r.players.map(x=>({slot:x.slot,car:x.car,time:x.time,best:x.best,drift:x.drift})).sort((a,b)=>(a.time??1e9)-(b.time??1e9));
-      io.to(r.code).emit('results',{list});lobby(r);
+      r.last={list};io.to(r.code).emit('results',r.last);lobby(r);
     }
 }
 setInterval(()=>{
